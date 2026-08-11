@@ -199,13 +199,9 @@ omni.burney.network {
 	}
 }
 
-# OpenBao is reachable over both :80 (plain) and :443 (TLS)
+# OpenBao: TLS only (plain-HTTP site removed 2026-08-11 audit)
 openbao.burney.network {
 	import tls_le_dns
-	import proxy_lan 192.168.1.60:8200
-}
-
-http://openbao.burney.network {
 	import proxy_lan 192.168.1.60:8200
 }
 

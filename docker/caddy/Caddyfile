@@ -1,0 +1,332 @@
+# Burney Homelab HA Caddy — public-cert architecture (2026-08-07)
+# Nodes: caddy 103 (pve-core, 192.168.1.42, prio 150) + caddy 101 (pve-gpu, 192.168.1.40, prio 100)
+# keepalived VIP 192.168.1.10. Deployed identically to both nodes.
+#
+# All services live on *.burney.network and get Let's Encrypt certs via
+# Cloudflare DNS-01 (TXT only — no public A records, no WAN exposure).
+# Both nodes issue and renew their own certs independently.
+#
+# SECURITY: every site is gated to LAN (192.168.1.0/24) + WireGuard
+# (10.8.0.0/24) + loopback. Anything else gets 403. The OPNsense firewall
+# additionally allows no WAN -> VIP traffic; no public DNS records exist
+# for these names.
+
+{
+	email <redacted-email>
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+}
+
+# DNS-01 via Cloudflare, resolved via public resolvers so certmagic can find
+# the zone's SOA (the internal OPNsense resolver has no SOA for burney.network).
+(tls_le_dns) {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1
+		propagation_timeout 5m
+	}
+}
+
+# Shared LAN + WireGuard gate. Sites that just proxy use this snippet.
+(proxy_lan) {
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		reverse_proxy {args[0]}
+	}
+	handle {
+		respond 403
+	}
+}
+
+
+
+# Authentik embedded outpost forward auth (single-application mode).
+# Calls the outpost on 192.168.1.66:9000; /outpost.goauthentik.io/* is served by the outpost.
+(forward_auth) {
+	route {
+		reverse_proxy /outpost.goauthentik.io/* http://192.168.1.66:9000
+		forward_auth http://192.168.1.66:9000 {
+			uri /outpost.goauthentik.io/auth/caddy
+			copy_headers X-Authentik-Username X-Authentik-Groups X-Authentik-Email X-Authentik-Name X-Authentik-Uid X-Authentik-Meta-Outpost X-Authentik-Meta-Provider X-Authentik-Meta-App X-Authentik-Meta-Version
+			trusted_proxies private_ranges
+		}
+		reverse_proxy {args[0]}
+	}
+}
+
+# --- identity / SSO ---
+
+auth.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.66:9000
+}
+
+# --- k3s / LXC services (formerly *.pve.lan on caddy 116) ---
+
+kanboard.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.71:30083
+}
+
+karakeep.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.63:3000
+}
+
+rackpeek.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		import forward_auth 192.168.1.62:3001
+	}
+	handle {
+		respond 403
+	}
+}
+
+trilium.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		# ETAPI + API bypass SSO (pi-agent, MCP)
+		@api path /etapi/* /api/*
+		handle @api {
+			reverse_proxy 192.168.1.70:30081
+		}
+		handle {
+			import forward_auth 192.168.1.70:30081
+		}
+	}
+	handle {
+		respond 403
+	}
+}
+
+vikunja.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.62:3456
+}
+
+actual.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.62:5006
+}
+
+tasks.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.62:8080
+}
+
+immich.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.61:2283
+}
+
+lldap.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.60:17170
+}
+
+homarr.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.72:30085
+}
+
+home.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.72:30085
+}
+
+paperless.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.67:8000
+}
+
+stash.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.68:9999
+}
+
+homebox.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.70:30086
+}
+
+manyfold.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.71:30087
+}
+
+changedetection.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.72:30088
+}
+
+scrutiny.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		import forward_auth 192.168.1.69:8080
+	}
+	handle {
+		respond 403
+	}
+}
+
+files.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.64:8085
+}
+
+code.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		import forward_auth 192.168.1.72:30082
+	}
+	handle {
+		respond 403
+	}
+}
+
+omni.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		import forward_auth 192.168.1.71:30084
+	}
+	handle {
+		respond 403
+	}
+}
+
+# OpenBao: TLS only (plain-HTTP site removed 2026-08-11 audit)
+openbao.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.60:8200
+}
+
+# --- arr / media stack (formerly *.lan on caddy 101) ---
+
+sonarr.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		# API keys bypass SSO (Homarr widgets, agents)
+		@api path /api /api/*
+		handle @api {
+			reverse_proxy 10.30.0.11:8989
+		}
+		handle {
+			import forward_auth 10.30.0.11:8989
+		}
+	}
+	handle {
+		respond 403
+	}
+}
+
+radarr.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		# API keys bypass SSO (Homarr widgets, agents)
+		@api path /api /api/*
+		handle @api {
+			reverse_proxy 10.30.0.12:7878
+		}
+		handle {
+			import forward_auth 10.30.0.12:7878
+		}
+	}
+	handle {
+		respond 403
+	}
+}
+
+lidarr.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		# API keys bypass SSO (Homarr widgets, agents)
+		@api path /api /api/*
+		handle @api {
+			reverse_proxy 10.30.0.13:8686
+		}
+		handle {
+			import forward_auth 10.30.0.13:8686
+		}
+	}
+	handle {
+		respond 403
+	}
+}
+
+prowlarr.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		# API keys bypass SSO (Homarr widgets, agents)
+		@api path /api /api/*
+		handle @api {
+			reverse_proxy 10.30.0.14:9696
+		}
+		handle {
+			import forward_auth 10.30.0.14:9696
+		}
+	}
+	handle {
+		respond 403
+	}
+}
+
+jellyfin.burney.network {
+	import tls_le_dns
+	import proxy_lan 192.168.1.187:8096
+}
+
+qbit.burney.network {
+	import tls_le_dns
+	import proxy_lan 10.30.0.15:8889
+}
+
+# --- pi-agent (formerly pi.lan on caddy 103); basic auth + LAN gate ---
+
+pi.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		route {
+			reverse_proxy /outpost.goauthentik.io/* http://192.168.1.66:9000
+			forward_auth http://192.168.1.66:9000 {
+				uri /outpost.goauthentik.io/auth/caddy
+				copy_headers X-Authentik-Username X-Authentik-Groups X-Authentik-Email X-Authentik-Name X-Authentik-Uid X-Authentik-Meta-Outpost X-Authentik-Meta-Provider X-Authentik-Meta-App X-Authentik-Meta-Version
+				trusted_proxies private_ranges
+			}
+			basic_auth {
+				npburney {$PI_BASIC_AUTH_HASH}
+			}
+			reverse_proxy 10.31.0.2:43121
+		}
+	}
+	handle {
+		respond 403
+	}
+}
+
+# --- Proxmox cluster web UI (formerly pve.lan) ---
+# Upstream TLS is self-signed; not verified. UI on any node manages the cluster.
+
+pve.burney.network {
+	import tls_le_dns
+	@allowed remote_ip 192.168.1.0/24 10.8.0.0/24 127.0.0.1/8
+	handle @allowed {
+		reverse_proxy https://192.168.1.30:8006 {
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+	handle {
+		respond 403
+	}
+}
