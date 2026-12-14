@@ -39,9 +39,11 @@ Tools, exit codes, side effects, ownership and rollback: [docs/operator-referenc
 - **One source of truth.** `inventory/hosts.yml` lists every host and guest with
   its role, Compose stacks and backup sources. The Ansible inventory, stack
   deployer and backup manifest all read it.
-- **Policy in CI.** `make validate` enforces restart policies, healthchecks,
-  k8s probes and backup fields on every stack and guest
+- **Policy checked on every PR.** `make validate` enforces restart policies,
+  healthchecks, k8s probes and backup fields on every stack and guest
   (`scripts/check-policy.py`, exceptions with reasons in `iac/docker/policy.yml`).
+  GitHub Actions (`.github/workflows/validate.yml`) and `make validate-container`
+  on burndev run it in the same pinned image (`tests/Dockerfile`), offline.
 - **Self-healing (restart, never reconfigure).** Docker restart policies,
   autoheal (restarts unhealthy containers), systemd `Restart=on-failure` for
   the edge pair, k8s liveness/readiness probes, and a Proxmox timer that starts

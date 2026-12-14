@@ -78,8 +78,12 @@ g[124]["stacks"] = ["autoheal"]; g[124]["backup"] = None'
 }
 
 test_old_services_inventory_fails() {
-  git -C "$REPO_DIR" show 57bde2b:inventory/services.yml > "$SANDBOX/old-services.yml"
-  inv "S = yaml.safe_load(open('$SANDBOX/old-services.yml'))"
+  # The three wrong entries services.yml had before 2026-12-14.
+  inv "
+for s in S['services']:
+    if s['name'] == 'Immich': s['public_host'] = 'photos.burney.network'
+    if s['name'] == 'Trilium': s['public_host'] = 'notes.burney.network'
+    if s['name'] == 'burntv media share': s['public_host'] = 'SMB pool'"
   assert_file_contains "$SANDBOX/p.log" "service Immich: public_host 'photos.burney.network' is not a Caddy site"
   assert_file_contains "$SANDBOX/p.log" "service Trilium: public_host 'notes.burney.network'"
   assert_file_contains "$SANDBOX/p.log" "service burntv media share: public_host 'SMB pool'"
@@ -98,8 +102,12 @@ raise SystemExit"
 }
 
 test_old_storage_inventory_fails() {
-  git -C "$REPO_DIR" show 57bde2b:inventory/storage.yml > "$SANDBOX/old-storage.yml"
-  inv "print('\n'.join(inventory_violations(H, N, S, set(), yaml.safe_load(open('$SANDBOX/old-storage.yml'))))); raise SystemExit"
+  # Before 2026-12-14 storage.yml named burndev disks by device letter.
+  inv "
+ST = L('inventory/storage.yml')
+for d in ST['burndev_data_disks']: d['device'] = 'sd?'; d.pop('serial')
+ST['burndev_data_disks'][0]['device'] = 'sdf'
+print('\n'.join(inventory_violations(H, N, S, set(), ST))); raise SystemExit"
   assert_file_contains "$SANDBOX/p.log" "disk: storage.yml burndev disk disk1: no serial (device 'sdf'"
   inv "print('\n'.join(inventory_violations(H, N, S, set(), L('inventory/storage.yml')))); raise SystemExit"
   assert_eq "$(cat "$SANDBOX/p.log")" ""

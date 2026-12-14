@@ -1,9 +1,10 @@
-.PHONY: test lint policy rules-test k8s-validate stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test test-image validate-container lint policy rules-test k8s-validate-live stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
 
 help:
 	@echo "Available targets:"
 	@echo "  make validate       - run all validation checks (includes make test)"
 	@echo "  make test           - offline regression tests (tests/, fake ssh/rsync/kubectl)"
+	@echo "  make validate-container - make validate + rules-test in the pinned test image"
 	@echo "  make inventory-lint - validate YAML syntax"
 	@echo "  make render         - regenerate config/hosts.yaml from inventory/"
 	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
@@ -24,7 +25,7 @@ help:
 	@echo "  make ansible-proxmox-vzdump-check - preview vzdump.conf changes on Proxmox nodes"
 	@echo "  make ansible-proxmox-vzdump      - apply vzdump.conf on Proxmox nodes"
 
-validate: inventory-lint ansible-proxmox-inventory-lint render-check lint policy test k8s-validate
+validate: inventory-lint ansible-proxmox-inventory-lint render-check lint policy test
 	@echo "Validation complete."
 
 render:
@@ -49,6 +50,15 @@ lint:
 test:
 	bash tests/run.sh
 
+# The same checks in the pinned test image (tests/Dockerfile). The checkout is
+# mounted read-only; nothing in the container can write to the host.
+TEST_IMAGE ?= homelab-test:local
+test-image:
+	docker build -f tests/Dockerfile -t $(TEST_IMAGE) .
+
+validate-container: test-image
+	docker run --rm --network none -v "$(CURDIR):/repo:ro" $(TEST_IMAGE) make validate rules-test
+
 policy:
 	python3 scripts/check-policy.py
 
@@ -57,7 +67,10 @@ policy:
 rules-test:
 	bash scripts/test-alert-rules.sh
 
-k8s-validate:
+# Needs the cluster (kubectl asks the API server which kinds exist), so it is
+# not part of the offline `make validate`; the policy check covers the
+# manifests' shape offline (scripts/k8s_policy.py manifest_violations).
+k8s-validate-live:
 	kubectl apply --dry-run=client --validate=false -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >/dev/null && echo "OK: k8s manifests parse"
 
 # Drift check for every Compose stack (changes nothing).

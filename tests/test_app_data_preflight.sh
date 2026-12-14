@@ -60,6 +60,7 @@ test_corrupt_point_fails_verify() {
   rm "$(SNAPS)/$(point)/docker/app2/srv_app2/data.txt"
   preflight --vmid 901 --verify
   assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/pout.log" "PROBLEM guest:app2: docker/app2/srv_app2: 1 path(s) in .owners are absent"
 }
 
 test_no_backup_state_is_an_error() {
@@ -72,4 +73,5 @@ test_unknown_vmid_is_an_error() {
   backup_once
   preflight --vmid 4242
   assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/pout.log" "VMIDs not in the inventory: [4242]"
 }

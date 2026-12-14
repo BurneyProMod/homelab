@@ -51,7 +51,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from k8s_policy import rollout_violations  # noqa: E402
+from k8s_policy import manifest_violations, rollout_violations  # noqa: E402
 from compose_policy import (autoheal_violations, config_file_credentials,  # noqa: E402
                             docker_socket_violations, env_example_violations,
                             literal_credentials, unguarded_binds)
@@ -198,6 +198,8 @@ for cid in sorted(set(PROBE_EXEMPT) - used_probe_exemptions):
 k8s_docs = [d for f in sorted((ROOT / "iac/kubernetes").rglob("*.yaml"))
             if f.name != "secrets.yaml"
             for d in yaml.safe_load_all(f.read_text()) if d]
+for v in manifest_violations(k8s_docs):
+    err("k8s-manifest", v)
 for v in rollout_violations(k8s_docs):
     err("rollout", v)
 

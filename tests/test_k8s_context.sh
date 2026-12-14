@@ -205,4 +205,5 @@ test_k8s_drift_wrong_cluster_is_2() {
   live_uid homelab 99999999-0000-0000-0000-000000000000
   RC=0; bash "$REPO_DIR/scripts/check-k8s-drift.sh" > "$SANDBOX/d.log" 2>&1 || RC=$?
   assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/d.log" "is not the pinned homelab cluster"
 }

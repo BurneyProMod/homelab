@@ -11,13 +11,32 @@ export REPO_DIR
 files=("$@")
 [ ${#files[@]} -eq 0 ] && files=(tests/test_*.sh)
 
+# Preflight: a missing tool would make tests fail (or pass) for the wrong
+# reason, so stop before running anything. Exit 2: could not test.
+missing=()
+for t in bash python3 git awk sed grep md5sum mktemp xargs flock timeout find tar sha256sum; do
+  command -v "$t" >/dev/null || missing+=("$t")
+done
+python3 -c 'import yaml' 2>/dev/null || missing+=("python3-yaml")
+if [ ${#missing[@]} -gt 0 ]; then
+  echo "tests/run.sh: missing required tools: ${missing[*]} (use make validate-container)" >&2
+  exit 2
+fi
+
 RESULTS="$(mktemp -d)"
 trap 'rm -rf "$RESULTS"' EXIT
 export RESULTS
 
-# One line per test: "<file> <function>".
+# One line per test: "<file> <function>". A file that does not parse, or
+# defines no test, is a failure: it would otherwise pass by running nothing.
+broken=()
 for f in "${files[@]}"; do
-  bash -c "source tests/lib.sh; source '$f'; declare -F" | awk -v f="$f" '$3 ~ /^test_/ {print f, $3}'
+  if ! bash -n "$f" 2>"$RESULTS/syntax"; then
+    broken+=("$f: syntax error: $(head -1 "$RESULTS/syntax")"); continue
+  fi
+  found="$(bash -c "source tests/lib.sh; source '$f'; declare -F" | awk -v f="$f" '$3 ~ /^test_/ {print f, $3}')"
+  [ -n "$found" ] || { broken+=("$f: defines no test_ function"); continue; }
+  printf '%s\n' "$found"
 done > "$RESULTS/list"
 
 run_one() {
@@ -40,5 +59,8 @@ while read -r f t; do
     sed 's/^/     /' "$RESULTS/$id.out"
   fi
 done < "$RESULTS/list"
+for b in "${broken[@]}"; do
+  fail=$((fail + 1)); echo "FAIL $b"
+done
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

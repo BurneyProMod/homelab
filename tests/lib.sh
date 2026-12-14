@@ -31,6 +31,22 @@ sandbox_init() {
   [ "$(command -v ssh)" = "$SANDBOX/bin/ssh" ] || { echo "fake ssh not first on PATH" >&2; exit 1; }
 }
 
+# local_ansible_cfg: an ansible.cfg in $SANDBOX for plays against localhost.
+# The inventory is a real file ("localhost," in ansible.cfg is read as a path),
+# and an inventory that does not parse is fatal, as in iac/ansible/ansible.cfg.
+local_ansible_cfg() {
+  printf 'localhost ansible_connection=local ansible_python_interpreter=%s\n' "$(command -v python3)" > "$SANDBOX/hosts.ini"
+  cat > "$SANDBOX/ansible.cfg" <<EOF
+[defaults]
+inventory = $SANDBOX/hosts.ini
+roles_path = $REPO_DIR/iac/ansible/roles
+collections_path = $REPO_DIR/iac/ansible/collections
+localhost_warning = False
+[inventory]
+unparsed_is_failed = True
+EOF
+}
+
 # k3s_state: write the fake cluster's workloads ("ns Kind name replicas").
 k3s_state() { printf '%s\n' "$@" > "$SANDBOX/k3s.state"; }
 k3s_replicas() { awk -v n="$1" '$3 == n {print $4}' "$SANDBOX/k3s.state"; }
