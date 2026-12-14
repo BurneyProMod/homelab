@@ -22,8 +22,8 @@ REPO = Path(__file__).resolve().parents[1]
 # name: (file, exact text to find (must occur once), replacement, test files)
 MUTATIONS = {
     "backup-reader-drops-jumped-guests": (
-        "scripts/backup-app-data.sh", '  [ -n "$blabel" ] || continue\n  GUESTS+=(',
-        '  [ -n "$blabel" ] && [ "$bjump" = "-" ] || continue\n  GUESTS+=(', ["tests/test_backup_phase1.sh"]),
+        "scripts/backup-app-data.sh", '    [ -n "$blabel" ] || continue\n    GUESTS+=(',
+        '    [ -n "$blabel" ] && [ "$bjump" = "-" ] || continue\n    GUESTS+=(', ["tests/test_backup_phase1.sh"]),
     "plan-prints-empty-fields": (
         "scripts/backup_plan.py", "        if empty is None:\n            raise PlanError(f\"{what} is empty\")\n        return empty",
         "        if empty is None:\n            raise PlanError(f\"{what} is empty\")\n        return \"\"",

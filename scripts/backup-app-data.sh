@@ -43,15 +43,17 @@ usage() { echo "usage: bash scripts/backup-app-data.sh [--dry-run | --k3s-recove
 # Reject anything unknown: a mistyped --dry-run must never run a real backup.
 DRY_RUN=false
 K3S_RECOVER=false
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --dry-run) DRY_RUN=true ;;
-    --k3s-recover) K3S_RECOVER=true ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "backup-app-data: unknown argument: $1" >&2; usage >&2; exit 2 ;;
-  esac
-  shift
-done
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dry-run) DRY_RUN=true ;;
+      --k3s-recover) K3S_RECOVER=true ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "backup-app-data: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+  done
+}
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_DIR/scripts/lib-paths.sh"
@@ -133,24 +135,24 @@ on_exit() {
     k3s_finish || log "  WARN: k3s restore incomplete - run: bash scripts/backup-app-data.sh --k3s-recover"
   fi
 }
-trap on_exit EXIT
-trap 'exit 130' INT TERM
 
-if ! $K3S_RECOVER && ! mountpoint -q "$NAS_ROOT"; then
-  log "ERROR: NAS not mounted at $NAS_ROOT. Aborting."
-  exit 1
-fi
-
-# One run at a time. Exit 75 (EX_TEMPFAIL) when another run holds the lock;
-# no status is written, so monitoring keeps reporting the previous run.
-if ! $DRY_RUN; then
-  mkdir -p "$STATE_DIR"
-  exec 9>"$STATE_DIR/backup-app-data.lock"
-  if ! flock -n 9; then
-    log "ERROR: another backup-app-data run holds $STATE_DIR/backup-app-data.lock. Aborting."
-    exit 75
+preflight() {
+  if ! $K3S_RECOVER && ! mountpoint -q "$NAS_ROOT"; then
+    log "ERROR: NAS not mounted at $NAS_ROOT. Aborting."
+    exit 1
   fi
-fi
+
+  # One run at a time. Exit 75 (EX_TEMPFAIL) when another run holds the lock;
+  # no status is written, so monitoring keeps reporting the previous run.
+  if ! $DRY_RUN; then
+    mkdir -p "$STATE_DIR"
+    exec 9>"$STATE_DIR/backup-app-data.lock"
+    if ! flock -n 9; then
+      log "ERROR: another backup-app-data run holds $STATE_DIR/backup-app-data.lock. Aborting."
+      exit 75
+    fi
+  fi
+}
 
 # Path -> slug used for destination dir names in BOTH scripts.
 # /etc/caddy -> etc_caddy ; /var/lib/caddy -> var_lib_caddy
@@ -168,61 +170,64 @@ plan() { # var kind
   fi
   printf -v "$1" '%s' "$__out"
 }
-plan GUEST_LINES guests
-plan PG_LINES postgres
-plan STANDALONE_LINES standalone
-plan K3S_LINES k3s
-plan EXPECTED_LINES targets
+load_plan() {
+  plan GUEST_LINES guests
+  plan PG_LINES postgres
+  plan STANDALONE_LINES standalone
+  plan K3S_LINES k3s
+  plan EXPECTED_LINES targets
 
-# GUESTS entries: label|target|jump|type|pause(comma sep or -)|source-dirs(space sep)
-# type: docker = compose project dirs + named volumes; native = data dirs only
-# jump: "-" or "root@192.168.1.40" (caddy LXC 101 bridges to the 10.30.0.0/24 media VLAN)
-GUESTS=()
-while IFS=$'\t' read -r blabel ip btype bjump bpause sources; do
-  [ -n "$blabel" ] || continue
-  GUESTS+=("$blabel|root@$ip|$bjump|$btype|$bpause|$sources")
-done <<< "$GUEST_LINES"
+  # GUESTS entries: label|target|jump|type|pause(comma sep or -)|source-dirs(space sep)
+  # type: docker = compose project dirs + named volumes; native = data dirs only
+  # jump: "-" or "root@192.168.1.40" (caddy LXC 101 bridges to the 10.30.0.0/24 media VLAN)
+  GUESTS=()
+  while IFS=$'\t' read -r blabel ip btype bjump bpause sources; do
+    [ -n "$blabel" ] || continue
+    GUESTS+=("$blabel|root@$ip|$bjump|$btype|$bpause|$sources")
+  done <<< "$GUEST_LINES"
 
-# PG_TARGETS entries: label|target|container|user|scope|database
-PG_TARGETS=()
-while IFS=$'\t' read -r blabel ip container user scope database; do
-  [ -n "$blabel" ] || continue
-  PG_TARGETS+=("$blabel|root@$ip|$container|$user|$scope|$database")
-done <<< "$PG_LINES"
+  # PG_TARGETS entries: label|target|container|user|scope|database
+  PG_TARGETS=()
+  while IFS=$'\t' read -r blabel ip container user scope database; do
+    [ -n "$blabel" ] || continue
+    PG_TARGETS+=("$blabel|root@$ip|$container|$user|$scope|$database")
+  done <<< "$PG_LINES"
 
-# STANDALONE entries: label|target|ssh_user|jump|type|sources
-STANDALONE=()
-while IFS=$'\t' read -r blabel ip ssh_user btype bjump sources; do
-  [ -n "$blabel" ] || continue
-  STANDALONE+=("$blabel|$ssh_user@$ip|$ssh_user|$bjump|$btype|$sources")
-done <<< "$STANDALONE_LINES"
+  # STANDALONE entries: label|target|ssh_user|jump|type|sources
+  STANDALONE=()
+  while IFS=$'\t' read -r blabel ip ssh_user btype bjump sources; do
+    [ -n "$blabel" ] || continue
+    STANDALONE+=("$blabel|$ssh_user@$ip|$ssh_user|$bjump|$btype|$sources")
+  done <<< "$STANDALONE_LINES"
 
-# K3S_NODES entries: name|npburney@ip (running guests with role k3s)
-K3S_NODES=()
-while IFS=$'\t' read -r name ip; do
-  [ -n "$name" ] || continue
-  K3S_NODES+=("$name|npburney@$ip")
-done <<< "$K3S_LINES"
+  # K3S_NODES entries: name|npburney@ip (running guests with role k3s)
+  K3S_NODES=()
+  while IFS=$'\t' read -r name ip; do
+    [ -n "$name" ] || continue
+    K3S_NODES+=("$name|npburney@$ip")
+  done <<< "$K3S_LINES"
 
-# What was parsed must be exactly the planner's own target list: a line lost
-# or split while reading the lists above aborts the run here.
-discovered="$( {
-  for e in "${GUESTS[@]}"; do echo "guest:${e%%|*}"; done
-  for e in "${STANDALONE[@]}"; do echo "standalone:${e%%|*}"; done
-  for e in "${PG_TARGETS[@]}"; do echo "postgres:${e%%|*}"; done
-  for e in "${K3S_NODES[@]}"; do echo "k3s:${e%%|*}"; done
-} | LC_ALL=C sort)"
-expected="$(sed '/^$/d' <<< "$EXPECTED_LINES" | LC_ALL=C sort)"
-if [ -z "$expected" ]; then
-  log "ERROR: the backup plan has no targets. Aborting."
-  exit 1
-fi
-if [ "$discovered" != "$expected" ]; then
-  log "ERROR: parsed targets differ from the planner's target list. Aborting."
-  log "  missing: $(comm -13 <(echo "$discovered") <(echo "$expected") | tr '\n' ' ')"
-  log "  unexpected: $(comm -23 <(echo "$discovered") <(echo "$expected") | tr '\n' ' ')"
-  exit 1
-fi
+  # What was parsed must be exactly the planner's own target list: a line lost
+  # or split while reading the lists above aborts the run here.
+  local discovered expected
+  discovered="$( {
+    for e in "${GUESTS[@]}"; do echo "guest:${e%%|*}"; done
+    for e in "${STANDALONE[@]}"; do echo "standalone:${e%%|*}"; done
+    for e in "${PG_TARGETS[@]}"; do echo "postgres:${e%%|*}"; done
+    for e in "${K3S_NODES[@]}"; do echo "k3s:${e%%|*}"; done
+  } | LC_ALL=C sort)"
+  expected="$(sed '/^$/d' <<< "$EXPECTED_LINES" | LC_ALL=C sort)"
+  if [ -z "$expected" ]; then
+    log "ERROR: the backup plan has no targets. Aborting."
+    exit 1
+  fi
+  if [ "$discovered" != "$expected" ]; then
+    log "ERROR: parsed targets differ from the planner's target list. Aborting."
+    log "  missing: $(comm -13 <(echo "$discovered") <(echo "$expected") | tr '\n' ' ')"
+    log "  unexpected: $(comm -23 <(echo "$discovered") <(echo "$expected") | tr '\n' ' ')"
+    exit 1
+  fi
+}
 
 # ── k3s quiesce / restore ────────────────────────────────────────────────────
 # App workloads live in `default` and `tools`; every PVC in the cluster is
@@ -294,7 +299,8 @@ k3s_finish() {
   return "$rc"
 }
 
-if $K3S_RECOVER; then
+# --k3s-recover: only finish an earlier run's k3s restore, then exit.
+k3s_recover_only() {
   log "== k3s: finishing an earlier run's restore =="
   k3s_connect || exit 1
   k3s_tool --wait "$K3S_LEASE_WAIT" --duration 1800 lease-acquire "$K3S_HOLDER" || exit 75
@@ -306,7 +312,7 @@ if $K3S_RECOVER; then
   fi
   log "k3s: NEEDS ATTENTION lines above must be resolved by hand"
   exit 1
-fi
+}
 
 ssh_run() { # target [jump] command...
   local target="$1" jump="$2"; shift 2
@@ -448,7 +454,6 @@ backup_guests() {
     mark_done "$base"
   done
 }
-backup_guests
 
 # ── Standalone hosts (burndev, etc.) ──────────────────────────────────────────
 # Processed separately: containers are NOT stopped, so production workloads on
@@ -494,7 +499,6 @@ backup_standalone() {
     mark_done "$base"
   done
 }
-backup_standalone
 
 # ── Postgres dumps ────────────────────────────────────────────────────────────
 # Explicit targets (fixed 2026-12-12): container, role and scope come from
@@ -547,8 +551,6 @@ backup_postgres() {
       | tail -n +$((PG_KEEP + 1)) | while read -r old; do rm -f -- "${dest:?}/${old:?}"; done
   done
 }
-backup_postgres
-end_target
 
 # ── k3s PVC storage ───────────────────────────────────────────────────────────
 # Quiesce and restore: see "k3s quiesce / restore" above.
@@ -596,14 +598,6 @@ backup_k3s() {
     fi
   fi
 }
-backup_k3s
-
-end_target
-
-if $DRY_RUN; then
-  log "Dry run complete: ${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone hosts, ${#PG_TARGETS[@]} postgres targets, ${#K3S_NODES[@]} k3s nodes (nothing written)"
-  exit 0
-fi
 
 # ── Recovery points ──────────────────────────────────────────────────────────
 # The mirror in $BACKUP_ROOT is overwritten in place by every run, so on its
@@ -708,44 +702,47 @@ PYEOF
   done
 }
 
-if ! snapshot_create; then
-  warn "recovery point could not be created; previous points are unchanged"
-else
-  snapshot_prune || warn "recovery point pruning failed"
-fi
+# finish_run: recovery point, summary and backup-status.json; exit 1 if any
+# target failed.
+finish_run() {
+  if ! snapshot_create; then
+    warn "recovery point could not be created; previous points are unchanged"
+  else
+    snapshot_prune || warn "recovery point pruning failed"
+  fi
 
-SIZE="$(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1)"
-NOW_EPOCH="$(date +%s)"
-EXPECTED_TARGETS=$(( ${#GUESTS[@]} + ${#STANDALONE[@]} + ${#PG_TARGETS[@]} + ${#K3S_NODES[@]} ))
-FAILED_LIST="$(printf '%s\n' "${!FAILED_TARGETS[@]}" | sort | tr '\n' ' ' | sed 's/ *$//')"
-COMPLETED_TARGETS=$(( EXPECTED_TARGETS - ${#FAILED_TARGETS[@]} ))
-# Every expected target must have been reached, or the run ended early.
-[ "$TOTAL_TARGETS" -lt "$EXPECTED_TARGETS" ] && COMPLETED_TARGETS=$(( TOTAL_TARGETS - ${#FAILED_TARGETS[@]} ))
-SUCCESS=1
-if [ "$FAILURES" -gt 0 ]; then
-  log "App-data backup FINISHED WITH $FAILURES FAILURES in ${#FAILED_TARGETS[@]} of $EXPECTED_TARGETS targets: $FAILED_LIST (${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone, ${#PG_TARGETS[@]} pg, ${#K3S_NODES[@]} k3s; $SIZE on disk)"
-  SUCCESS=0
-else
-  log "App-data backup complete (${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone, ${#PG_TARGETS[@]} pg, ${#K3S_NODES[@]} k3s; $SIZE on disk)"
-fi
+  SIZE="$(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1)"
+  NOW_EPOCH="$(date +%s)"
+  EXPECTED_TARGETS=$(( ${#GUESTS[@]} + ${#STANDALONE[@]} + ${#PG_TARGETS[@]} + ${#K3S_NODES[@]} ))
+  FAILED_LIST="$(printf '%s\n' "${!FAILED_TARGETS[@]}" | sort | tr '\n' ' ' | sed 's/ *$//')"
+  COMPLETED_TARGETS=$(( EXPECTED_TARGETS - ${#FAILED_TARGETS[@]} ))
+  # Every expected target must have been reached, or the run ended early.
+  [ "$TOTAL_TARGETS" -lt "$EXPECTED_TARGETS" ] && COMPLETED_TARGETS=$(( TOTAL_TARGETS - ${#FAILED_TARGETS[@]} ))
+  SUCCESS=1
+  if [ "$FAILURES" -gt 0 ]; then
+    log "App-data backup FINISHED WITH $FAILURES FAILURES in ${#FAILED_TARGETS[@]} of $EXPECTED_TARGETS targets: $FAILED_LIST (${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone, ${#PG_TARGETS[@]} pg, ${#K3S_NODES[@]} k3s; $SIZE on disk)"
+    SUCCESS=0
+  else
+    log "App-data backup complete (${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone, ${#PG_TARGETS[@]} pg, ${#K3S_NODES[@]} k3s; $SIZE on disk)"
+  fi
 
-# Machine-readable status for the monitoring collector.
-# last_success only moves on a clean run; a failed run keeps the previous value
-# so the "stale" alert measures time since the last good backup. The same rule
-# applies per target under "targets".
-STATUS_FILE="$NAS_ROOT/backups/homelab/backup-status.json"
-mkdir -p "$NAS_ROOT/backups/homelab"
-TARGET_TSV="$(mktemp)"
-for t in "${TARGET_ORDER[@]}"; do
-  r=ok; [ -n "${FAILED_TARGETS[$t]:-}" ] && r=failed
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$t" "$r" "${T_SOURCE[$t]:-}" "${T_START[$t]:-0}" \
-    "${T_END[$t]:-0}" "${T_ARTIFACT[$t]:-}" "${T_ERRORS[$t]:-}" >> "$TARGET_TSV"
-done
-# Written to a temp file and renamed: the runner may not own an existing status
-# file (root squash on the NAS), but it can always replace it in its directory.
-python3 - "$STATUS_FILE" "$TARGET_TSV" "$NOW_EPOCH" "$SUCCESS" "$EXPECTED_TARGETS" \
-  "$COMPLETED_TARGETS" "$FAILURES" "${#GUESTS[@]}" "${#STANDALONE[@]}" "${#PG_TARGETS[@]}" \
-  "${#K3S_NODES[@]}" "$FAILED_LIST" "$SNAP_NAME" <<'PYEOF'
+  # Machine-readable status for the monitoring collector.
+  # last_success only moves on a clean run; a failed run keeps the previous value
+  # so the "stale" alert measures time since the last good backup. The same rule
+  # applies per target under "targets".
+  STATUS_FILE="$NAS_ROOT/backups/homelab/backup-status.json"
+  mkdir -p "$NAS_ROOT/backups/homelab"
+  TARGET_TSV="$(mktemp)"
+  for t in "${TARGET_ORDER[@]}"; do
+    r=ok; [ -n "${FAILED_TARGETS[$t]:-}" ] && r=failed
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$t" "$r" "${T_SOURCE[$t]:-}" "${T_START[$t]:-0}" \
+      "${T_END[$t]:-0}" "${T_ARTIFACT[$t]:-}" "${T_ERRORS[$t]:-}" >> "$TARGET_TSV"
+  done
+  # Written to a temp file and renamed: the runner may not own an existing status
+  # file (root squash on the NAS), but it can always replace it in its directory.
+  python3 - "$STATUS_FILE" "$TARGET_TSV" "$NOW_EPOCH" "$SUCCESS" "$EXPECTED_TARGETS" \
+    "$COMPLETED_TARGETS" "$FAILURES" "${#GUESTS[@]}" "${#STANDALONE[@]}" "${#PG_TARGETS[@]}" \
+    "${#K3S_NODES[@]}" "$FAILED_LIST" "$SNAP_NAME" <<'PYEOF'
 import json, os, sys
 (path, tsv, now, success, expected, completed, failures,
  guests, standalone, pg, k3s, failed_list, snap) = sys.argv[1:]
@@ -790,8 +787,35 @@ with open(tmp, "w") as f:
     f.write("\n")
 os.replace(tmp, path)
 PYEOF
-rm -f -- "${TARGET_TSV:?}"
+  rm -f -- "${TARGET_TSV:?}"
 
-if [ "$SUCCESS" -eq 0 ]; then
-  exit 1
-fi
+  if [ "$SUCCESS" -eq 0 ]; then
+    exit 1
+  fi
+}
+
+# ── main ─────────────────────────────────────────────────────────────────────
+# The run in order. Everything above only defines functions and settings.
+main() {
+  parse_args "$@"
+  trap on_exit EXIT
+  trap 'exit 130' INT TERM
+  preflight
+  load_plan
+  if $K3S_RECOVER; then
+    k3s_recover_only
+  fi
+  backup_guests
+  backup_standalone
+  backup_postgres
+  end_target
+  backup_k3s
+  end_target
+  if $DRY_RUN; then
+    log "Dry run complete: ${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone hosts, ${#PG_TARGETS[@]} postgres targets, ${#K3S_NODES[@]} k3s nodes (nothing written)"
+    exit 0
+  fi
+  finish_run
+}
+
+main "$@"
