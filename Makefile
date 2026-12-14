@@ -1,10 +1,11 @@
-.PHONY: test test-image validate-container lint policy rules-test k8s-validate-live stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
 
 help:
 	@echo "Available targets:"
 	@echo "  make validate       - run all validation checks (includes make test)"
 	@echo "  make test           - offline regression tests (tests/, fake ssh/rsync/kubectl)"
 	@echo "  make validate-container - make validate + rules-test in the pinned test image"
+	@echo "  make integration-test   - k3s quiesce/restore/lease against a throwaway k3s in Docker"
 	@echo "  make inventory-lint - validate YAML syntax"
 	@echo "  make render         - regenerate config/hosts.yaml from inventory/"
 	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
@@ -58,6 +59,11 @@ test-image:
 
 validate-container: test-image
 	docker run --rm --network none -v "$(CURDIR):/repo:ro" $(TEST_IMAGE) make validate rules-test
+
+# Real-software checks the offline fakes copy (throwaway privileged k3s in
+# Docker; needs network to pull images once). Touches no homelab host.
+integration-test:
+	bash tests/integration/k3s.sh
 
 policy:
 	python3 scripts/check-policy.py

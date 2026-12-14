@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
 # Fake ssh: records "ssh <target> <command>" and simulates the guests/k3s.
-args=()
+# Like real ssh, options end at the first word that is not one (the target);
+# everything after it is the remote command, "-n" in `kubectl -n ns` included.
 while [ $# -gt 0 ]; do
   case "$1" in
     -o|-J|-i|-p|-l) shift 2 ;;
     -n|-T|-t|-q) shift ;;
-    *) args+=("$1"); shift ;;
+    *) break ;;
   esac
 done
-target="${args[0]:-}"
-cmd="${args[*]:1}"
+target="${1:-}"
+shift || true
+cmd="$*"
 echo "ssh $target $cmd" >> "$FAKE_LOG"
 S="$SANDBOX"
 
 case "$cmd" in
+  "sudo kubectl "*)
+    # A k3s node: tests/fixtures/fake-kube.py plays the API server. Every
+    # argument scripts/k3s_maintenance.py sends is a plain word.
+    # shellcheck disable=SC2086
+    exec python3 "$REPO_DIR/tests/fixtures/fake-kube.py" ${cmd#sudo kubectl } ;;
   "pct exec "*" -- "*)
     # A Caddy LXC: run the command locally against $SANDBOX/lxc/<id> with the
     # fake caddy/keepalived/systemctl from $SANDBOX/lxcbin (tests/test_deploy_caddy.sh).
@@ -28,25 +35,9 @@ case "$cmd" in
     f="$S/pvesh/$(tr '/' '_' <<< "$path").json"
     [ -f "$f" ] || { echo "fake pvesh: no such path $path" >&2; exit 2; }
     cat "$f" ;;
-  *"get --raw /readyz"*)
-    [ -e "$S/fail-readyz" ] && exit 1
-    echo ok ;;
-  *"kubectl -n "*" get deploy,sts"*)
-    ns="$(sed -E 's/.*kubectl -n ([^ ]+) get.*/\1/' <<< "$cmd")"
-    [ -e "$S/fail-get-$ns" ] && exit 1
-    awk -v ns="$ns" '$1 == ns' "$S/k3s.state" ;;
-  *"kubectl -n "*" scale "*)
-    read -r ns kind name n < <(sed -E 's/.*kubectl -n ([^ ]+) scale ([^ ]+) ([^ ]+) --replicas=([0-9]+).*/\1 \2 \3 \4/' <<< "$cmd")
-    [ -e "$S/fail-scale-$name" ] && exit 1
-    awk -v ns="$ns" -v k="$kind" -v name="$name" -v n="$n" \
-      '$1 == ns && tolower($2) == k && $3 == name {$4 = n} {print}' "$S/k3s.state" > "$S/k3s.state.new"
-    mv "$S/k3s.state.new" "$S/k3s.state" ;;
-  *"get pods -o json"*)
-    if [ -e "$S/pods-stuck" ]; then
-      echo '{"items":[{"metadata":{"name":"x","ownerReferences":[{"kind":"ReplicaSet"}]}}]}'
-    else
-      echo '{"items":[]}'
-    fi ;;
+  "docker volume ls -q")
+    [ -e "$S/fail-volumes" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+    cat "$S/volumes" 2>/dev/null ;;
   *"find . -printf"*)
     # Ownership manifest for the fake data.txt the fake rsync writes.
     printf '0|0|d|\n1000|1000|f|data.txt\n' ;;

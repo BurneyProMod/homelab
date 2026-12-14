@@ -21,6 +21,9 @@
 #
 # Any failure stops the run before the next node (serial 1, any_errors_fatal).
 # A k3s node that was drained stays cordoned on failure; uncordon by hand.
+# From drain to uncordon the run holds the cluster lease
+# kube-system/homelab-maintenance, so no backup or k8s deploy runs meanwhile;
+# after a failure it stays held (delete it by hand once the node is back).
 - name: Rolling Proxmox node update
   hosts: proxmox
   order: reverse_inventory

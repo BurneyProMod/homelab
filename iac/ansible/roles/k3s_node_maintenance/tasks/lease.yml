@@ -1,0 +1,73 @@
+---
+# Take or give back the cluster maintenance lease
+# kube-system/homelab-maintenance (the same one backup-app-data.sh and
+# deploy-k8s.sh hold; protocol in scripts/k3s_maintenance.py). While a node is
+# drained, no backup scales workloads and no deploy applies manifests.
+#
+# Vars: k3s_lease_action (take | give), k3s_lease_holder,
+#       k3s_lease_via (host whose k3s kubectl is used; default this host),
+#       k3s_kubectl (defaults/main.yml; tests/integration/k3s.sh overrides it).
+# Not in check mode. A lease held by someone else stops the run, naming them;
+# there is no automatic takeover here: these runs are attended.
+
+- name: "Take the cluster maintenance lease as {{ k3s_lease_holder }}"
+  when: k3s_lease_action == 'take' and not ansible_check_mode
+  block:
+    - name: Create the lease (fails if it exists)
+      ansible.builtin.command:
+        argv: "{{ k3s_kubectl.split() + ['create', '-f', '-'] }}"
+        stdin: "{{ k3s_lease_doc | to_json }}"
+      vars:
+        k3s_lease_now: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S.%fZ') }}"
+        k3s_lease_doc:
+          apiVersion: coordination.k8s.io/v1
+          kind: Lease
+          metadata: {name: homelab-maintenance, namespace: kube-system}
+          spec:
+            holderIdentity: "{{ k3s_lease_holder }}"
+            leaseDurationSeconds: "{{ k3s_lease_duration | int }}"
+            acquireTime: "{{ k3s_lease_now }}"
+            renewTime: "{{ k3s_lease_now }}"
+      delegate_to: "{{ k3s_lease_via | default(inventory_hostname) }}"
+      register: k3s_lease_create
+      changed_when: k3s_lease_create.rc == 0
+      failed_when: k3s_lease_create.rc != 0 and 'AlreadyExists' not in k3s_lease_create.stderr
+
+    - name: Read who holds it
+      ansible.builtin.command:
+        argv: "{{ k3s_kubectl.split() + ['-n', 'kube-system', 'get', 'lease', 'homelab-maintenance',
+                                         '-o', 'jsonpath={.spec.holderIdentity} {.spec.acquireTime}'] }}"
+      delegate_to: "{{ k3s_lease_via | default(inventory_hostname) }}"
+      register: k3s_lease_held
+      changed_when: false
+      when: k3s_lease_create.rc != 0
+
+    - name: Stop unless this run already holds it
+      ansible.builtin.assert:
+        that: k3s_lease_held.stdout.split(' ')[0] == k3s_lease_holder
+        fail_msg: >-
+          The cluster maintenance lease is held by {{ k3s_lease_held.stdout }}
+          (a backup, a deploy or another update). Wait for it to finish. If it
+          is left over from a run that died, check that nothing is running and
+          delete it: k3s kubectl -n kube-system delete lease homelab-maintenance
+        quiet: true
+      when: k3s_lease_create.rc != 0
+
+- name: "Give back the cluster maintenance lease held by {{ k3s_lease_holder }}"
+  when: k3s_lease_action == 'give' and not ansible_check_mode
+  block:
+    - name: Read who holds it
+      ansible.builtin.command:
+        argv: "{{ k3s_kubectl.split() + ['-n', 'kube-system', 'get', 'lease', 'homelab-maintenance',
+                                         '-o', 'jsonpath={.spec.holderIdentity}'] }}"
+      delegate_to: "{{ k3s_lease_via | default(inventory_hostname) }}"
+      register: k3s_lease_held
+      changed_when: false
+      failed_when: k3s_lease_held.rc != 0 and 'NotFound' not in k3s_lease_held.stderr
+
+    - name: Delete it if this run holds it
+      ansible.builtin.command:
+        argv: "{{ k3s_kubectl.split() + ['-n', 'kube-system', 'delete', 'lease', 'homelab-maintenance'] }}"
+      delegate_to: "{{ k3s_lease_via | default(inventory_hostname) }}"
+      changed_when: true
+      when: k3s_lease_held.rc == 0 and k3s_lease_held.stdout == k3s_lease_holder

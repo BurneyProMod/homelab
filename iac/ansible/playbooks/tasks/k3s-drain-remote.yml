@@ -34,6 +34,15 @@
   changed_when: false
   check_mode: false
 
+- name: "Take the cluster maintenance lease ({{ k3s_vm }})"
+  ansible.builtin.include_role:
+    name: k3s_node_maintenance
+    tasks_from: lease
+  vars:
+    k3s_lease_action: take
+    k3s_lease_via: "{{ k3s_vm }}"
+    k3s_lease_holder: "update-proxmox-nodes@{{ inventory_hostname }}"
+
 - name: "Cordon {{ hostvars[k3s_vm].proxmox_guest_name }}"
   ansible.builtin.command: /usr/local/bin/k3s kubectl cordon {{ hostvars[k3s_vm].proxmox_guest_name }}
   delegate_to: "{{ k3s_vm }}"
