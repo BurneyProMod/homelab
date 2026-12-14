@@ -39,11 +39,12 @@
     node_update_reboot_timeout: 1800
     node_update_guest_start_timeout: 600
     node_update_console_task_types: [vncshell, termproxy, spiceshell, vncproxy]
-    # k3s VMs on this node, from the live inventory (homelab.py).
+    # Running k3s VMs on this node, from the live inventory (homelab.py):
+    # group k3s_guests is role k3s in inventory/hosts.yml, not a name pattern.
     node_k3s_vms: >-
-      {{ groups['proxmox_vms_running'] | default([])
+      {{ groups['k3s_guests'] | default([]) | intersect(groups['proxmox_vms_running'] | default([]))
          | map('extract', hostvars) | selectattr('proxmox_node', 'equalto', inventory_hostname)
-         | selectattr('proxmox_guest_name', 'match', '^k3s-') | map(attribute='inventory_hostname') | list }}
+         | map(attribute='inventory_hostname') | list }}
   tasks:
     # ---------------------------------------------------------------- preflight
     - name: Read cluster status
