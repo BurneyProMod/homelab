@@ -31,8 +31,14 @@ while read -r id node name; do
   run "ct$id-$name" bash -c "$SSH $node 'pct exec $id -- bash -s' < $P" &
 done < "$OUT/.lxcs"
 wait
-# Kubernetes (read-only).
-run k8s-workloads kubectl get deploy,sts,ds,svc,pvc,ingress,cronjob -A -o json
-run k8s-pv kubectl get pv -o json
-kubectl diff -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >"$OUT/k8s-diff.txt" 2>&1; echo "k8s diff exit=$? (0 clean, 1 drift)" | tee "$OUT/k8s-diff.rc"
+# Kubernetes (read-only), only against the pinned cluster.
+# shellcheck source=scripts/lib-context.sh
+source scripts/lib-context.sh
+if require_k3s_context; then
+run k8s-workloads kubectl --context "$K3S_CONTEXT" get deploy,sts,ds,svc,pvc,ingress,cronjob -A -o json
+run k8s-pv kubectl --context "$K3S_CONTEXT" get pv -o json
+kubectl --context "$K3S_CONTEXT" diff -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >"$OUT/k8s-diff.txt" 2>&1; echo "k8s diff exit=$? (0 clean, 1 drift)" | tee "$OUT/k8s-diff.rc"
+else
+  echo "FAIL k8s (cluster identity check failed; skipped)"
+fi
 echo "Raw state in $OUT"

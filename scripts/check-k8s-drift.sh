@@ -6,6 +6,9 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
+# shellcheck source=scripts/lib-context.sh
+source scripts/lib-context.sh
+require_k3s_context || exit 1
 DRIFT=0
 
 MANIFESTS=(
@@ -17,7 +20,7 @@ MANIFESTS=(
 
 echo "== Checking k3s app manifests =="
 for f in "${MANIFESTS[@]}"; do
-  if diff_out="$(kubectl diff -f "$f" 2>&1)"; then
+  if diff_out="$(kc diff -f "$f" 2>&1)"; then
     echo "OK: $f"
   else
     echo "DRIFT: $f"
@@ -30,14 +33,14 @@ done
 # carry the expected keys. Secret values are never printed or compared.
 check_secret() {
   local ns="$1" name="$2"; shift 2
-  if ! kubectl get secret "$name" -n "$ns" >/dev/null 2>&1; then
+  if ! kc get secret "$name" -n "$ns" >/dev/null 2>&1; then
     echo "DRIFT: secret $ns/$name missing"
     DRIFT=1
     return
   fi
   local key value
   for key in "$@"; do
-    value="$(kubectl get secret "$name" -n "$ns" -o jsonpath="{.data.$key}" 2>/dev/null || true)"
+    value="$(kc get secret "$name" -n "$ns" -o jsonpath="{.data.$key}" 2>/dev/null || true)"
     if [ -z "$value" ]; then
       echo "DRIFT: secret $ns/$name missing key $key"
       DRIFT=1

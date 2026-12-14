@@ -1,4 +1,13 @@
 ---
+# One stack. Order of operations:
+#   1. build the complete candidate (compose.yaml, config files, templates,
+#      .env) in a temporary stage directory on the target and validate it
+#      there with `docker compose config`, using the candidate .env;
+#   2. only then copy changed files into the live directory (in --check this
+#      reports the diff and writes nothing live);
+#   3. activate only what changed (filter_plugins/compose_impact.py), verify
+#      container state and health, and on failure restore the previous files
+#      and bring the stack back up.
 # A host's own iac/docker/<host>/<stack>/ wins over iac/docker/_shared/<stack>/.
 - name: "{{ stack }}: locate source and live path"
   ansible.builtin.set_fact:
@@ -15,6 +24,12 @@
     _live_dir: "{{ _live_path | dirname }}"
     _env_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.env"
     _tmpl_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.tmpl.env"
+    _secret_dir: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.files"
+    # Compose's project name: `name:` in the file, else the live directory name.
+    _project: >-
+      {{ (lookup('ansible.builtin.file', _src ~ '/compose.yaml') | from_yaml).name
+         | default(_live_path | dirname | basename | lower, true) }}
+    _rollback: "{{ compose_stack_rollback_dir }}/compose-rollback-{{ stack }}.tar"
 
 - name: "{{ stack }}: list repo files"
   ansible.builtin.find:
@@ -26,92 +41,362 @@
   become: false
   register: _files
 
+# Secret files (e.g. a compose `secrets:` file): ~/.secrets/docker-<stack>.files/
+# mirrors paths in the stack directory. Installed mode 0600, never diffed.
+- name: "{{ stack }}: list secret files"
+  ansible.builtin.find:
+    paths: "{{ _secret_dir }}"
+    recurse: true
+    hidden: true
+  delegate_to: localhost
+  become: false
+  register: _secret_found
+  when: _secret_dir is directory
+
+- name: "{{ stack }}: file lists"
+  ansible.builtin.set_fact:
+    _plain: "{{ _files.files | rejectattr('path', 'match', '.*\\.j2$') | map(attribute='path') | map('relpath', _src) | sort }}"
+    _tmpl: "{{ _files.files | selectattr('path', 'match', '.*\\.j2$') | map(attribute='path') | map('relpath', _src) | sort }}"
+    _has_env: "{{ _env_file is file }}"
+    _secrets: "{{ (_secret_found.files | default([])) | map(attribute='path') | map('relpath', _secret_dir) | sort }}"
+
+- name: "{{ stack }}: directories and managed paths"
+  ansible.builtin.set_fact:
+    _dirs: "{{ (_plain + _tmpl + _secrets) | map('dirname') | reject('equalto', '') | unique | sort }}"
+    _managed: >-
+      {{ [_live_path | basename] + _plain + (_tmpl | map('regex_replace', '\.j2$', '') | list)
+         + (['.env'] if _has_env else []) + _secrets }}
+
+# Compose .env rules (filter_plugins/dotenv.py): quotes, `export`, inline
+# comments; interpolation is refused rather than guessed.
 - name: "{{ stack }}: load template secrets"
   ansible.builtin.set_fact:
-    stack_secrets: >-
-      {{ dict(_lines | map('regex_replace', '=.*$', '')
-              | zip(_lines | map('regex_replace', '^[^=]*=', ''))) }}
-  vars:
-    _lines: >-
-      {{ (lookup('ansible.builtin.file', _tmpl_file, errors='ignore') or '').splitlines()
-         | select('match', '^[A-Za-z_][A-Za-z0-9_]*=') | list }}
+    stack_secrets: "{{ (lookup('ansible.builtin.file', _tmpl_file, errors='ignore') or '') | dotenv }}"
   no_log: true
 
-- name: "{{ stack }}: stat live directory"
-  ansible.builtin.stat:
-    path: "{{ _live_dir }}"
-  register: _dir
+- name: "{{ stack }}: deploy"
+  block:
+    # ---- 1. candidate: built and validated outside the live directory ------
+    - name: "{{ stack }}: stage directory"
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: "compose-{{ stack }}-"
+      check_mode: false
+      changed_when: false
+      register: _stage
 
-- name: "{{ stack }}: live directory exists"
-  ansible.builtin.file:
-    path: "{{ _live_dir }}"
-    state: directory
-    mode: "0755"
-  when: not _dir.stat.exists
+    - name: "{{ stack }}: stage subdirectories"
+      ansible.builtin.file:
+        path: "{{ _stage.path }}/{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: "{{ _dirs }}"
+      check_mode: false
+      changed_when: false
 
-- name: "{{ stack }}: compose file"
-  ansible.builtin.copy:
-    src: "{{ _src }}/compose.yaml"
-    dest: "{{ _live_path }}"
-  register: _compose
+    - name: "{{ stack }}: stage compose file"
+      ansible.builtin.copy:
+        src: "{{ _src }}/compose.yaml"
+        dest: "{{ _stage.path }}/compose.yaml"
+        mode: "0600"
+      check_mode: false
+      changed_when: false
+      diff: false
 
-- name: "{{ stack }}: config files"
-  ansible.builtin.copy:
-    src: "{{ item.path }}"
-    dest: "{{ _live_dir }}/{{ item.path | relpath(_src) }}"
-  loop: "{{ _files.files | rejectattr('path', 'match', '.*\\.j2$') | list }}"
-  loop_control:
-    label: "{{ item.path | relpath(_src) }}"
-  register: _config
+    - name: "{{ stack }}: stage config files"
+      ansible.builtin.copy:
+        src: "{{ _src }}/{{ item }}"
+        dest: "{{ _stage.path }}/{{ item }}"
+        mode: "0600"
+      loop: "{{ _plain }}"
+      check_mode: false
+      changed_when: false
+      diff: false
 
-- name: "{{ stack }}: templated config files (secrets from {{ _tmpl_file }})"
-  ansible.builtin.template:
-    src: "{{ item.path }}"
-    dest: "{{ _live_dir }}/{{ item.path | relpath(_src) | regex_replace('\\.j2$', '') }}"
-  loop: "{{ _files.files | selectattr('path', 'match', '.*\\.j2$') | list }}"
-  loop_control:
-    label: "{{ item.path | relpath(_src) }}"
-  diff: false
-  register: _templated
+    - name: "{{ stack }}: stage templated config files"
+      ansible.builtin.template:
+        src: "{{ _src }}/{{ item }}"
+        dest: "{{ _stage.path }}/{{ item | regex_replace('\\.j2$', '') }}"
+        mode: "0600"
+      loop: "{{ _tmpl }}"
+      check_mode: false
+      changed_when: false
+      diff: false
 
-- name: "{{ stack }}: .env from {{ _env_file }}"
-  ansible.builtin.copy:
-    src: "{{ _env_file }}"
-    dest: "{{ _live_dir }}/.env"
-    mode: "0600"
-  when: _env_file is file
-  diff: false
-  register: _env
+    - name: "{{ stack }}: stage .env"
+      ansible.builtin.copy:
+        src: "{{ _env_file }}"
+        dest: "{{ _stage.path }}/.env"
+        mode: "0600"
+      when: _has_env
+      check_mode: false
+      changed_when: false
+      diff: false
 
-- name: "{{ stack }}: stat live compose file"
-  ansible.builtin.stat:
-    path: "{{ _live_path }}"
-  register: _live_compose
+    - name: "{{ stack }}: stage secret files"
+      ansible.builtin.copy:
+        src: "{{ _secret_dir }}/{{ item }}"
+        dest: "{{ _stage.path }}/{{ item }}"
+        mode: "0600"
+      loop: "{{ _secrets }}"
+      check_mode: false
+      changed_when: false
+      diff: false
 
-- name: "{{ stack }}: validate compose file"
-  ansible.builtin.command:
-    cmd: docker compose -f {{ _live_path | quote }} config --quiet
-  changed_when: false
-  check_mode: false
-  when: _live_compose.stat.exists
+    - name: "{{ stack }}: validate the candidate with its own .env"
+      ansible.builtin.command:
+        argv: [docker, compose, -p, "{{ _project }}", --project-directory, "{{ _stage.path }}",
+               -f, "{{ _stage.path }}/compose.yaml", config, --quiet]
+      changed_when: false
+      check_mode: false
 
-# compose.yaml or .env changed: `up -d` recreates only containers whose
-# config actually differs. Only a bind-mounted config file changed: restart
-# the stack so it is re-read (compose cannot see such changes).
-- name: "{{ stack }}: apply"
-  ansible.builtin.command:
-    cmd: docker compose -f {{ _live_path | quote }} up -d --remove-orphans
-  when:
-    - compose_stack_apply | bool
-    - not ansible_check_mode
-    - (_compose is changed) or (_env is changed) or (_config is changed) or (_templated is changed)
-  changed_when: true
+    - name: "{{ stack }}: read the candidate model"
+      ansible.builtin.command:
+        argv: [docker, compose, -p, "{{ _project }}", --project-directory, "{{ _stage.path }}",
+               -f, "{{ _stage.path }}/compose.yaml", config, --format, json]
+      changed_when: false
+      check_mode: false
+      register: _cfg_raw
+      no_log: true  # interpolated, so it holds secrets
 
-- name: "{{ stack }}: restart for config file changes"
-  ansible.builtin.command:
-    cmd: docker compose -f {{ _live_path | quote }} restart
-  when:
-    - compose_stack_apply | bool
-    - not ansible_check_mode
-    - (_config is changed) or (_templated is changed)
-  changed_when: true
+    - name: "{{ stack }}: parse the candidate model"
+      ansible.builtin.set_fact:
+        _cfg: "{{ _cfg_raw.stdout | from_json }}"
+      no_log: true
+
+    # ---- 2. live files: only after the whole candidate validated ----------
+    - name: "{{ stack }}: stat live directory"
+      ansible.builtin.stat:
+        path: "{{ _live_dir }}"
+      register: _dir
+
+    - name: "{{ stack }}: containers before the deploy"
+      ansible.builtin.command:
+        argv: [docker, compose, -f, "{{ _live_path }}", ps, -a, --format, json]
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      register: _ps_before
+
+    - name: "{{ stack }}: orphan containers"
+      ansible.builtin.command:
+        argv: [docker, ps, -a, --filter, "label=com.docker.compose.project={{ _project }}",
+               --format, "{% raw %}{{.Label \"com.docker.compose.service\"}}{% endraw %}"]
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      register: _orphans_raw
+
+    - name: "{{ stack }}: snapshot managed live files for rollback"
+      ansible.builtin.command:
+        argv: >-
+          {{ ['sh', '-c', _snapshot_sh, 'sh', _rollback] + _managed }}
+        chdir: "{{ _live_dir }}"
+      vars:
+        _snapshot_sh: |
+          set -eu
+          umask 077
+          rb="$1"; shift
+          : > "$rb.created"
+          for f in "$@"; do
+            if [ -e "$f" ]; then printf '%s\0' "$f"; else printf '%s\n' "$f" >> "$rb.created"; fi
+          done | tar --null -T - -cf "$rb"
+      changed_when: false
+      when: _dir.stat.exists and not ansible_check_mode
+
+    # Creates missing parents; existing directories keep their mode and owner.
+    - name: "{{ stack }}: live directories"
+      ansible.builtin.file:  # noqa: risky-file-permissions
+        path: "{{ _live_dir }}/{{ item }}"
+        state: directory
+      loop: "{{ [''] + _dirs }}"
+
+    - name: "{{ stack }}: compose file"
+      ansible.builtin.copy:  # noqa: risky-file-permissions
+        src: "{{ _src }}/compose.yaml"
+        dest: "{{ _live_path }}"
+      register: _compose
+
+    - name: "{{ stack }}: config files"
+      ansible.builtin.copy:  # noqa: risky-file-permissions
+        src: "{{ _src }}/{{ item }}"
+        dest: "{{ _live_dir }}/{{ item }}"
+      loop: "{{ _plain }}"
+      register: _config
+
+    - name: "{{ stack }}: templated config files (secrets from {{ _tmpl_file }})"
+      ansible.builtin.template:  # noqa: risky-file-permissions
+        src: "{{ _src }}/{{ item }}"
+        dest: "{{ _live_dir }}/{{ item | regex_replace('\\.j2$', '') }}"
+      loop: "{{ _tmpl }}"
+      diff: false
+      register: _templated
+
+    - name: "{{ stack }}: .env from {{ _env_file }}"
+      ansible.builtin.copy:
+        src: "{{ _env_file }}"
+        dest: "{{ _live_dir }}/.env"
+        mode: "0600"
+      when: _has_env
+      diff: false
+      register: _env
+
+    - name: "{{ stack }}: secret files from {{ _secret_dir }}"
+      ansible.builtin.copy:
+        src: "{{ _secret_dir }}/{{ item }}"
+        dest: "{{ _live_dir }}/{{ item }}"
+        mode: "0600"
+      loop: "{{ _secrets }}"
+      diff: false
+      register: _secret_copy
+
+    # ---- 3. what to activate ----------------------------------------------
+    - name: "{{ stack }}: work out what changed"
+      ansible.builtin.set_fact:
+        _impact: "{{ _cfg | compose_impact(_changed_files, _stage.path, _live_dir, _existing) }}"
+        _up: "{{ (_compose is changed) or (_env is changed) }}"
+        _remove_orphans: >-
+          {{ compose_stack_remove_orphans | bool
+             and (_orphans_raw.stdout_lines | default([]) | reject('equalto', '')
+                  | reject('in', _cfg.services.keys() | list) | list | length > 0) }}
+        _orphans: >-
+          {{ _orphans_raw.stdout_lines | default([]) | reject('equalto', '') | unique
+             | reject('in', _cfg.services.keys() | list) | list }}
+        _was_unhealthy: "{{ (_ps_before.stdout | default('')) | compose_preexisting_bad(_cfg) }}"
+      vars:
+        _existing: "{{ ((_ps_before.stdout | default('')) | compose_ids).keys() | list }}"
+        _changed_files: >-
+          {{ (_config.results | selectattr('changed') | map(attribute='item') | list)
+             + (_templated.results | selectattr('changed') | map(attribute='item')
+                | map('regex_replace', '\.j2$', '') | list)
+             + (_secret_copy.results | default([]) | selectattr('changed') | map(attribute='item') | list) }}
+
+    - name: "{{ stack }}: plan"
+      vars:
+        _orphan_note: >-
+          {{ ' (to be removed)' if compose_stack_remove_orphans | bool
+             else ' (kept; -e compose_stack_remove_orphans=true removes them)' }}
+      ansible.builtin.debug:
+        msg:
+          - "up -d (compose.yaml or .env changed): {{ _up }}"
+          - "rebuild: {{ _impact.build | join(', ') or '-' }}"
+          - "restart: {{ _impact.restart | join(', ') or '-' }}"
+          - "changed files no service mounts (nothing restarted for them): {{ _impact.unmapped | join(', ') or '-' }}"
+          - "orphan services: {{ _orphans | join(', ') or '-' }}{{ _orphan_note if _orphans else '' }}"
+          - "already unhealthy before this deploy (not used to judge it): {{ _was_unhealthy | join(', ') or '-' }}"
+
+    - name: "{{ stack }}: activate and verify"
+      when:
+        - compose_stack_apply | bool
+        - not ansible_check_mode
+        - _up or (_impact.build | length > 0) or (_impact.restart | length > 0) or _remove_orphans
+      block:
+        - name: "{{ stack }}: up -d"
+          ansible.builtin.command:
+            argv: "{{ ['docker', 'compose', '-f', _live_path, 'up', '-d'] + _orphan_flag }}"
+          vars:
+            _orphan_flag: "{{ ['--remove-orphans'] if compose_stack_remove_orphans | bool else [] }}"
+          when: _up or _remove_orphans
+          changed_when: true
+
+        - name: "{{ stack }}: rebuild services whose build inputs changed"
+          ansible.builtin.command:
+            argv: "{{ ['docker', 'compose', '-f', _live_path, 'up', '-d', '--build'] + _impact.build }}"
+          when: _impact.build | length > 0
+          changed_when: true
+
+        - name: "{{ stack }}: containers after up"
+          ansible.builtin.command:
+            argv: [docker, compose, -f, "{{ _live_path }}", ps, -a, --format, json]
+          changed_when: false
+          register: _ps_mid
+          when: _impact.network_children | length > 0
+
+        # A service sharing another's network namespace (qbittorrent behind
+        # gluetun) is attached to the parent's container ID: when the parent
+        # is recreated, the child must be recreated too, not restarted.
+        - name: "{{ stack }}: recreate children of recreated network parents"
+          ansible.builtin.command:
+            argv: "{{ ['docker', 'compose', '-f', _live_path, 'up', '-d', '--force-recreate', '--no-deps'] + _children }}"
+          vars:
+            _children: "{{ (_ps_before.stdout | default('')) | compose_recreated_children(_ps_mid.stdout, _impact.network_children) }}"
+          when:
+            - _impact.network_children | length > 0
+            - _children | length > 0
+          changed_when: true
+
+        - name: "{{ stack }}: restart services whose mounted config changed (parents first)"
+          ansible.builtin.command:
+            argv: [docker, compose, -f, "{{ _live_path }}", restart, "{{ item }}"]
+          loop: "{{ _impact.restart }}"
+          changed_when: true
+
+        - name: "{{ stack }}: verify containers are up and healthy"
+          ansible.builtin.command:
+            argv: [docker, compose, -f, "{{ _live_path }}", ps, -a, --format, json]
+          register: _ps_after
+          changed_when: false
+          until: (_ps_after.stdout | compose_unhealthy(_cfg, _verify_only, _was_unhealthy)) | length == 0
+          retries: "{{ (compose_stack_verify_timeout | int / compose_stack_verify_delay | int) | round(0, 'ceil') | int }}"
+          delay: "{{ compose_stack_verify_delay | int }}"
+          vars:
+            # A compose/.env change may touch every service; otherwise only
+            # what was rebuilt or restarted.
+            _verify_only: "{{ None if _up else (_impact.build + _impact.restart) }}"
+
+      rescue:
+        - name: "{{ stack }}: what failed"
+          ansible.builtin.debug:
+            msg: >-
+              Activation or verification failed
+              ({{ (_ps_after.stdout | default('')) | compose_unhealthy(_cfg) | join('; ') or ansible_failed_result.msg | default('see above') }}).
+              Restoring the previous files from {{ _rollback }}.
+
+        - name: "{{ stack }}: restore previous files"
+          ansible.builtin.command:
+            argv: [sh, -c, "{{ _restore_sh }}", sh, "{{ _rollback }}"]
+            chdir: "{{ _live_dir }}"
+          vars:
+            _restore_sh: |
+              set -eu
+              tar -xpf "$1"
+              while IFS= read -r f; do [ -n "$f" ] && rm -f -- "./$f"; done < "$1.created"
+          changed_when: true
+          when: _dir.stat.exists
+
+        - name: "{{ stack }}: bring the previous configuration back up"
+          ansible.builtin.command:
+            argv: "{{ ['docker', 'compose', '-f', _live_path, 'up', '-d'] }}"
+          changed_when: true
+          failed_when: false
+          register: _reup
+
+        - name: "{{ stack }}: restart what the failed deploy restarted"
+          ansible.builtin.command:
+            argv: [docker, compose, -f, "{{ _live_path }}", restart, "{{ item }}"]
+          loop: "{{ _impact.restart + _impact.build }}"
+          changed_when: true
+          failed_when: false
+
+        - name: "{{ stack }}: stop here"
+          ansible.builtin.fail:
+            msg: >-
+              {{ stack }}: deploy failed; previous files restored and the stack
+              brought back up ({{ 'ok' if _reup.rc | default(1) == 0 else 'up -d FAILED, check by hand' }}).
+              Rollback copy kept at {{ _rollback }} (+ .created). Later stacks on this host were not deployed.
+
+    - name: "{{ stack }}: drop the rollback copy after success"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: ["{{ _rollback }}", "{{ _rollback }}.created"]
+      when: not ansible_check_mode
+
+  always:
+    - name: "{{ stack }}: remove stage directory"
+      ansible.builtin.file:
+        path: "{{ _stage.path }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+      when: _stage.path is defined
