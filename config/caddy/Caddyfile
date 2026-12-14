@@ -13,7 +13,8 @@
 # for these names.
 
 {
-	# ACME account email redacted for public repo
+	# No ACME account email, by decision (2026-12-14): Let's Encrypt sends no
+	# expiry mail since 2025; Grafana rule homelab-tls-expiry watches expiry.
 	acme_ca https://acme-v02.api.letsencrypt.org/directory
 }
 

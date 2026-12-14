@@ -32,6 +32,7 @@ make backup-check                    # vzdump freshness
 ```
 
 Adding a host, guest, stack or k8s app: see [docs/howto-add.md](docs/howto-add.md).
+Tools, exit codes, side effects, ownership and rollback: [docs/operator-reference.md](docs/operator-reference.md).
 
 ## How it stays correct and healthy
 
@@ -55,4 +56,5 @@ Adding a host, guest, stack or k8s app: see [docs/howto-add.md](docs/howto-add.m
 Never committed. Stack `.env` files live in `~/.secrets/docker-<stack>.env` on
 burndev. Values for templated config files (`*.j2`) live in
 `~/.secrets/docker-<stack>.tmpl.env`. Runner and cluster secrets stay in
-`secrets/homelab.env`. Each stack has a `.env.example` listing its keys.
+`secrets/homelab.env`. Each stack lists its keys (names only) in `.env.example`
+or, for template values, `tmpl.env.example`; `make validate` checks both.

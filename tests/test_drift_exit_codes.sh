@@ -11,10 +11,8 @@ caddy_tree() { # lxc_id: a node whose files equal what the checker expects
   cp "$src/check_caddy.sh" "$src/crossroutes.sh" "$r/usr/local/sbin/"
   cp "$src/crossroute.service" "$r/etc/systemd/system/"
   # keepalived.conf: run the checker's own generator for this node
-  bash -c "$(sed -n '/^declare -A/,/^)/p' "$REPO_DIR/scripts/check-caddy-drift.sh")
-CADDY_SRC='$src'
-$(sed -n '/^generate_keepalived()/,/^}/p' "$REPO_DIR/scripts/check-caddy-drift.sh")
-generate_keepalived $1" > "$r/etc/keepalived/keepalived.conf"
+  CADDY_SRC="$src" bash -c "source '$REPO_DIR/scripts/lib/caddy-pair.sh'; load_caddy_pair; generate_keepalived $1" \
+    > "$r/etc/keepalived/keepalived.conf"
 }
 caddy_drift() {
   RC=0; CADDY_SECRET_FILE="$SANDBOX/caddy.env" bash "$REPO_DIR/scripts/check-caddy-drift.sh" > "$SANDBOX/d.log" 2>&1 || RC=$?
@@ -71,4 +69,29 @@ test_audit_compare_crash_is_2_not_drift() {
   RC=0; python3 "$REPO_DIR/scripts/audit/compare.py" "$SANDBOX/raw" > "$SANDBOX/c.log" 2>&1 || RC=$?
   assert_eq "$RC" 2
   assert_file_contains "$SANDBOX/c.log" "FileNotFoundError"
+}
+
+servarr_drift() {
+  RC=0; SERVARR_LIVE_DIR="$SANDBOX/servarr" bash "$REPO_DIR/scripts/check-servarr-drift.sh" > "$SANDBOX/d.log" 2>&1 || RC=$?
+}
+setup_servarr() {
+  mkdir -p "$SANDBOX/servarr" "$HOME/.secrets"
+  cp "$REPO_DIR/iac/docker/burndev/servarr/compose.yaml" "$SANDBOX/servarr/docker-compose.yaml"
+  echo "K=1" > "$HOME/.secrets/docker-servarr.env"
+  cp "$HOME/.secrets/docker-servarr.env" "$SANDBOX/servarr/.env"
+}
+
+test_servarr_exit_codes() {
+  setup_servarr; servarr_drift
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/d.log")"
+  echo "K=2" > "$SANDBOX/servarr/.env"; servarr_drift
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/d.log" "make deploy-stacks HOST=burndev STACK=servarr"
+  # unreadable live file or missing secrets: could not check, never "drift"
+  chmod 000 "$SANDBOX/servarr/.env"; servarr_drift
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/d.log" "cannot compare"
+  chmod 600 "$SANDBOX/servarr/.env"; rm "$HOME/.secrets/docker-servarr.env"; servarr_drift
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/d.log" "cannot read"
 }

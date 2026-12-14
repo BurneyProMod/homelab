@@ -273,44 +273,113 @@ pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
 # compose file, unreadable state, failed stop) the guest's data is NOT copied:
 # an inconsistent copy would replace the last consistent one.
 
-for entry in "${GUESTS[@]}"; do
-  IFS='|' read -r label target jump type pause sources <<< "$entry"
-  base="$BACKUP_ROOT/$type/$label"
-  begin_target "guest:$label" "$target:$sources" "$type/$label"
-  set_artifact "$base"
-  log "== $label ($target) =="
-  quiesced=true
-  stopped=()   # target|jump|compose-file|services|how
-  if [ "$type" = "docker" ] && ! pg_label "$label" && ! $DRY_RUN; then
-    for src in $sources; do
-      if ! cf="$(remote_compose_file "$target" "$jump" "$src")"; then
-        warn "no compose file on guest at $src; cannot quiesce"
-        quiesced=false; break
+# backup_guests: one target per guest: quiesce, copy, restart.
+backup_guests() {
+  for entry in "${GUESTS[@]}"; do
+    IFS='|' read -r label target jump type pause sources <<< "$entry"
+    base="$BACKUP_ROOT/$type/$label"
+    begin_target "guest:$label" "$target:$sources" "$type/$label"
+    set_artifact "$base"
+    log "== $label ($target) =="
+    quiesced=true
+    stopped=()   # target|jump|compose-file|services|how
+    if [ "$type" = "docker" ] && ! pg_label "$label" && ! $DRY_RUN; then
+      for src in $sources; do
+        if ! cf="$(remote_compose_file "$target" "$jump" "$src")"; then
+          warn "no compose file on guest at $src; cannot quiesce"
+          quiesced=false; break
+        fi
+        if ! running="$(ssh_run "$target" "$jump" "docker compose -f '$cf' ps --services --status running" 2>>"$LOG_FILE")"; then
+          warn "cannot read running services for $src"
+          quiesced=false; break
+        fi
+        running="$(echo "$running" | tr '\n' ' ' | sed 's/ *$//')"
+        if [ -z "$running" ]; then
+          log "  nothing running in $src"
+          continue
+        fi
+        how=stop
+        case ",$pause," in *",$src,"*) how=pause ;; esac
+        e="$target|$jump|$cf|$running|$how"
+        stopped+=("$e"); PENDING_STARTS+=("$e")
+        log "  $(ing "$how") $src ($running) for consistent snapshot"
+        if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $how" >>"$LOG_FILE" 2>&1; then
+          warn "$how failed for $src"
+          quiesced=false; break
+        fi
+      done
+    fi
+    if ! $quiesced; then
+      warn "copy skipped for $label: not quiesced (previous copy kept)"
+    else
+      for src in $sources; do
+        dest="$base/$(dir_slug "$src")"
+        log "  rsync $src -> $dest"
+        $DRY_RUN && continue
+        mkdir -p "$dest"
+        if ! rsync_from "$target" "$jump" "$src" "$dest" 2>>"$LOG_FILE"; then
+          warn "rsync failed for $src (host down or path missing?)"
+        fi
+        capture_owners "$target" "$jump" "$src" "$dest"
+      done
+      if [ "$type" = "docker" ] && ! $DRY_RUN; then
+        vols=$(ssh_run "$target" "$jump" "docker volume ls -q 2>/dev/null | grep -vE '^[0-9a-f]{64}$'" 2>/dev/null || true)
+        for v in $vols; do
+          vdest="$base/volumes/$v"
+          mkdir -p "$vdest"
+          log "  volume $v"
+          if ! rsync_from "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$vdest" 2>>"$LOG_FILE"; then
+            warn "volume rsync failed for $v"
+          fi
+          capture_owners "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$vdest"
+        done
       fi
-      if ! running="$(ssh_run "$target" "$jump" "docker compose -f '$cf' ps --services --status running" 2>>"$LOG_FILE")"; then
-        warn "cannot read running services for $src"
-        quiesced=false; break
-      fi
-      running="$(echo "$running" | tr '\n' ' ' | sed 's/ *$//')"
-      if [ -z "$running" ]; then
-        log "  nothing running in $src"
-        continue
-      fi
-      how=stop
-      case ",$pause," in *",$src,"*) how=pause ;; esac
-      e="$target|$jump|$cf|$running|$how"
-      stopped+=("$e"); PENDING_STARTS+=("$e")
-      log "  $(ing "$how") $src ($running) for consistent snapshot"
-      if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $how" >>"$LOG_FILE" 2>&1; then
-        warn "$how failed for $src"
-        quiesced=false; break
+    fi
+    for e in "${stopped[@]}"; do
+      IFS='|' read -r _t _j cf services how <<< "$e"
+      verb="$(resume_verb "$how")"
+      log "  $(ing "$verb") $cf ($services)"
+      if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $verb $services" >>"$LOG_FILE" 2>&1; then
+        warn "${verb^^} FAILED for $cf - manual intervention required"
       fi
     done
-  fi
-  if ! $quiesced; then
-    warn "copy skipped for $label: not quiesced (previous copy kept)"
-  else
+    PENDING_STARTS=()
+    mark_done "$base"
+  done
+}
+backup_guests
+
+# ── Standalone hosts (burndev, etc.) ──────────────────────────────────────────
+# Processed separately: containers are NOT stopped, so production workloads on
+# bare-metal/standalone hosts stay up. Only bind-mounted config/data dirs are
+# copied.
+
+# backup_standalone: one target per standalone host; nothing is stopped.
+backup_standalone() {
+  for entry in "${STANDALONE[@]}"; do
+    IFS='|' read -r label target ssh_user jump type sources <<< "$entry"
+    base="$BACKUP_ROOT/$type/$label"
+    begin_target "standalone:$label" "$target:$sources" "$type/$label"
+    set_artifact "$base"
+    log "== $label ($target) =="
     for src in $sources; do
+      # "sqlite:/path/to/file.db" takes a consistent online snapshot with the
+      # SQLite backup API on the host, then copies the snapshot (a plain rsync of
+      # a live database can capture a torn write).
+      if [[ "$src" == sqlite:* ]]; then
+        db="${src#sqlite:}"
+        dest="$base/sqlite_$(dir_slug "$db")"
+        snap=".cache/homelab-backup/$(basename "$db")"
+        log "  sqlite snapshot $db -> $dest"
+        $DRY_RUN && continue
+        mkdir -p "$dest"
+        if ! ssh_run "$target" "$jump" "mkdir -p .cache/homelab-backup && python3 -c 'import sqlite3,sys; s=sqlite3.connect(\"file:\"+sys.argv[1]+\"?mode=ro\", uri=True); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()' '$db' '$snap'" 2>>"$LOG_FILE"; then
+          warn "sqlite snapshot failed for $db"
+        elif ! rsync -a --no-owner --no-group -e "ssh ${SSH_OPTS[*]}" "$target:$snap" "$dest/" 2>>"$LOG_FILE"; then
+          warn "rsync of sqlite snapshot failed for $db"
+        fi
+        continue
+      fi
       dest="$base/$(dir_slug "$src")"
       log "  rsync $src -> $dest"
       $DRY_RUN && continue
@@ -320,71 +389,10 @@ for entry in "${GUESTS[@]}"; do
       fi
       capture_owners "$target" "$jump" "$src" "$dest"
     done
-    if [ "$type" = "docker" ] && ! $DRY_RUN; then
-      vols=$(ssh_run "$target" "$jump" "docker volume ls -q 2>/dev/null | grep -vE '^[0-9a-f]{64}$'" 2>/dev/null || true)
-      for v in $vols; do
-        vdest="$base/volumes/$v"
-        mkdir -p "$vdest"
-        log "  volume $v"
-        if ! rsync_from "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$vdest" 2>>"$LOG_FILE"; then
-          warn "volume rsync failed for $v"
-        fi
-        capture_owners "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$vdest"
-      done
-    fi
-  fi
-  for e in "${stopped[@]}"; do
-    IFS='|' read -r _t _j cf services how <<< "$e"
-    verb="$(resume_verb "$how")"
-    log "  $(ing "$verb") $cf ($services)"
-    if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $verb $services" >>"$LOG_FILE" 2>&1; then
-      warn "${verb^^} FAILED for $cf - manual intervention required"
-    fi
+    mark_done "$base"
   done
-  PENDING_STARTS=()
-  mark_done "$base"
-done
-
-# ── Standalone hosts (burndev, etc.) ──────────────────────────────────────────
-# Processed separately: containers are NOT stopped, so production workloads on
-# bare-metal/standalone hosts stay up. Only bind-mounted config/data dirs are
-# copied.
-
-for entry in "${STANDALONE[@]}"; do
-  IFS='|' read -r label target ssh_user jump type sources <<< "$entry"
-  base="$BACKUP_ROOT/$type/$label"
-  begin_target "standalone:$label" "$target:$sources" "$type/$label"
-  set_artifact "$base"
-  log "== $label ($target) =="
-  for src in $sources; do
-    # "sqlite:/path/to/file.db" takes a consistent online snapshot with the
-    # SQLite backup API on the host, then copies the snapshot (a plain rsync of
-    # a live database can capture a torn write).
-    if [[ "$src" == sqlite:* ]]; then
-      db="${src#sqlite:}"
-      dest="$base/sqlite_$(dir_slug "$db")"
-      snap=".cache/homelab-backup/$(basename "$db")"
-      log "  sqlite snapshot $db -> $dest"
-      $DRY_RUN && continue
-      mkdir -p "$dest"
-      if ! ssh_run "$target" "$jump" "mkdir -p .cache/homelab-backup && python3 -c 'import sqlite3,sys; s=sqlite3.connect(\"file:\"+sys.argv[1]+\"?mode=ro\", uri=True); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()' '$db' '$snap'" 2>>"$LOG_FILE"; then
-        warn "sqlite snapshot failed for $db"
-      elif ! rsync -a --no-owner --no-group -e "ssh ${SSH_OPTS[*]}" "$target:$snap" "$dest/" 2>>"$LOG_FILE"; then
-        warn "rsync of sqlite snapshot failed for $db"
-      fi
-      continue
-    fi
-    dest="$base/$(dir_slug "$src")"
-    log "  rsync $src -> $dest"
-    $DRY_RUN && continue
-    mkdir -p "$dest"
-    if ! rsync_from "$target" "$jump" "$src" "$dest" 2>>"$LOG_FILE"; then
-      warn "rsync failed for $src (host down or path missing?)"
-    fi
-    capture_owners "$target" "$jump" "$src" "$dest"
-  done
-  mark_done "$base"
-done
+}
+backup_standalone
 
 # ── Postgres dumps ────────────────────────────────────────────────────────────
 # Explicit targets (fixed 2026-12-12): container, role and scope come from
@@ -397,43 +405,47 @@ done
 # previous naming are left untouched.
 PG_KEEP=7
 
-for entry in "${PG_TARGETS[@]}"; do
-  IFS='|' read -r label target container user scope database <<< "$entry"
-  jump="-"   # all pg guests are on the LAN (no jump needed)
-  begin_target "postgres:$label" "$target:docker:$container" "postgres/$label"
-  log "== $label: postgres $scope dump from $container =="
-  $DRY_RUN && continue
-  dest="$BACKUP_ROOT/postgres/$label"
-  mkdir -p "$dest"
-  ts="$(date '+%Y%m%d-%H%M%S')"
-  if [ "$scope" = "cluster" ]; then
-    prefix="cluster"
-    cmd="docker exec $container pg_dumpall -U $user"
-    marker="-- PostgreSQL database cluster dump complete"
-  else
-    prefix="db-$database"
-    cmd="docker exec $container pg_dump -U $user -d $database"
-    marker="-- PostgreSQL database dump complete"
-  fi
-  out="$dest/${prefix}_$ts.sql"
-  partial="$dest/.${prefix}_$ts.sql.partial"
-  if ! ssh_run "$target" "$jump" "$cmd" > "$partial" 2>>"$LOG_FILE"; then
-    warn "$scope dump failed for $label ($container)"
-    rm -f -- "${partial:?}"
-    continue
-  fi
-  if ! tail -c 4096 "$partial" | grep -qF -- "$marker"; then
-    warn "$scope dump for $label is incomplete (no completion marker)"
-    rm -f -- "${partial:?}"
-    continue
-  fi
-  mv -f "$partial" "$out"
-  set_artifact "$out"
-  log "  OK: $out ($(du -h "$out" | cut -f1))"
-  # Retention: names sort by timestamp; drop all but the newest PG_KEEP.
-  find "$dest" -maxdepth 1 -name "${prefix}_*.sql" -printf '%f\n' | sort -r \
-    | tail -n +$((PG_KEEP + 1)) | while read -r old; do rm -f -- "${dest:?}/${old:?}"; done
-done
+# backup_postgres: one verified dump per Postgres target.
+backup_postgres() {
+  for entry in "${PG_TARGETS[@]}"; do
+    IFS='|' read -r label target container user scope database <<< "$entry"
+    jump="-"   # all pg guests are on the LAN (no jump needed)
+    begin_target "postgres:$label" "$target:docker:$container" "postgres/$label"
+    log "== $label: postgres $scope dump from $container =="
+    $DRY_RUN && continue
+    dest="$BACKUP_ROOT/postgres/$label"
+    mkdir -p "$dest"
+    ts="$(date '+%Y%m%d-%H%M%S')"
+    if [ "$scope" = "cluster" ]; then
+      prefix="cluster"
+      cmd="docker exec $container pg_dumpall -U $user"
+      marker="-- PostgreSQL database cluster dump complete"
+    else
+      prefix="db-$database"
+      cmd="docker exec $container pg_dump -U $user -d $database"
+      marker="-- PostgreSQL database dump complete"
+    fi
+    out="$dest/${prefix}_$ts.sql"
+    partial="$dest/.${prefix}_$ts.sql.partial"
+    if ! ssh_run "$target" "$jump" "$cmd" > "$partial" 2>>"$LOG_FILE"; then
+      warn "$scope dump failed for $label ($container)"
+      rm -f -- "${partial:?}"
+      continue
+    fi
+    if ! tail -c 4096 "$partial" | grep -qF -- "$marker"; then
+      warn "$scope dump for $label is incomplete (no completion marker)"
+      rm -f -- "${partial:?}"
+      continue
+    fi
+    mv -f "$partial" "$out"
+    set_artifact "$out"
+    log "  OK: $out ($(du -h "$out" | cut -f1))"
+    # Retention: names sort by timestamp; drop all but the newest PG_KEEP.
+    find "$dest" -maxdepth 1 -name "${prefix}_*.sql" -printf '%f\n' | sort -r \
+      | tail -n +$((PG_KEEP + 1)) | while read -r old; do rm -f -- "${dest:?}/${old:?}"; done
+  done
+}
+backup_postgres
 end_target
 
 # ── k3s PVC storage ───────────────────────────────────────────────────────────
@@ -567,48 +579,52 @@ k3s_quiesce() {
 
 # on_exit (above) restores the workloads if the run dies while they are scaled down.
 
-if [ "${#K3S_NODES[@]}" -gt 0 ]; then
-  end_target
-  K3S_READY=false
-  if $DRY_RUN; then
-    log "== k3s: (dry) would quiesce ${K3S_NAMESPACES[*]} once for ${#K3S_NODES[@]} nodes =="
-  else
-    log "== k3s: quiescing ${K3S_NAMESPACES[*]} =="
-    k3s_quiesce && K3S_READY=true
-  fi
-
-  for entry in "${K3S_NODES[@]}"; do
-    IFS='|' read -r label target <<< "$entry"
-    dest="$BACKUP_ROOT/k8s/$label"
-    begin_target "k3s:$label" "$target:/var/lib/rancher/k3s/storage" "k8s/$label"
-    set_artifact "$dest"
-    log "== k3s PVCs: $label ($target) =="
+# backup_k3s: quiesce the cluster once, copy every node's PVC storage, restore.
+backup_k3s() {
+  if [ "${#K3S_NODES[@]}" -gt 0 ]; then
+    end_target
+    K3S_READY=false
     if $DRY_RUN; then
-      continue
+      log "== k3s: (dry) would quiesce ${K3S_NAMESPACES[*]} once for ${#K3S_NODES[@]} nodes =="
+    else
+      log "== k3s: quiescing ${K3S_NAMESPACES[*]} =="
+      k3s_quiesce && K3S_READY=true
     fi
-    if ! $K3S_READY; then
-      warn "k3s workloads not quiesced; PVC backup skipped for $label"
-      continue
-    fi
-    mkdir -p "$dest"
-    if ! rsync -aHAX --no-owner --no-group --delete --rsync-path="sudo rsync" -e "ssh ${SSH_OPTS[*]}" \
-        "$target:/var/lib/rancher/k3s/storage/" "$dest/" 2>>"$LOG_FILE"; then
-      warn "k3s rsync failed for $label"
-    fi
-    # Ownership manifest (sudo runs the WHOLE command: npburney cannot cd into
-    # root-owned /var/lib/rancher/k3s/storage itself -- fixed 2026-08-13).
-    if ! ssh -n "${SSH_OPTS[@]}" "$target" \
-        "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
-      warn "ownership manifest failed for k3s $label"
-    fi
-  done
 
-  if ! $DRY_RUN && $K3S_SCALED; then
-    if ! k3s_restore; then
-      warn "k3s workloads NOT fully restored - manual intervention required (see $K3S_REPLICA_FILE)"
+    for entry in "${K3S_NODES[@]}"; do
+      IFS='|' read -r label target <<< "$entry"
+      dest="$BACKUP_ROOT/k8s/$label"
+      begin_target "k3s:$label" "$target:/var/lib/rancher/k3s/storage" "k8s/$label"
+      set_artifact "$dest"
+      log "== k3s PVCs: $label ($target) =="
+      if $DRY_RUN; then
+        continue
+      fi
+      if ! $K3S_READY; then
+        warn "k3s workloads not quiesced; PVC backup skipped for $label"
+        continue
+      fi
+      mkdir -p "$dest"
+      if ! rsync -aHAX --no-owner --no-group --delete --rsync-path="sudo rsync" -e "ssh ${SSH_OPTS[*]}" \
+          "$target:/var/lib/rancher/k3s/storage/" "$dest/" 2>>"$LOG_FILE"; then
+        warn "k3s rsync failed for $label"
+      fi
+      # Ownership manifest (sudo runs the WHOLE command: npburney cannot cd into
+      # root-owned /var/lib/rancher/k3s/storage itself -- fixed 2026-08-13).
+      if ! ssh -n "${SSH_OPTS[@]}" "$target" \
+          "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
+        warn "ownership manifest failed for k3s $label"
+      fi
+    done
+
+    if ! $DRY_RUN && $K3S_SCALED; then
+      if ! k3s_restore; then
+        warn "k3s workloads NOT fully restored - manual intervention required (see $K3S_REPLICA_FILE)"
+      fi
     fi
   fi
-fi
+}
+backup_k3s
 
 end_target
 

@@ -46,3 +46,9 @@ autoheal_never:
     a restart seals it and only the unseal keys open it again; the nightly
     backup's 2 s pause marks it unhealthy until the next probe, and autoheal
     restarted it at 04:00:36 on 2026-12-14
+
+# Stacks that keep no state worth backing up (<stack>: reason). A host that
+# runs any other stack needs backup sources (scripts/inventory_policy.py).
+stateless_stacks:
+  autoheal: restarts unhealthy containers; config is in the repo
+  scrutiny-collector: sends SMART data to the scrutiny server and stores nothing

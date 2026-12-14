@@ -122,3 +122,23 @@ EOF2
   assert_file_contains "$SANDBOX/p.log" "does not watch BOOT on 10.0.0.5:9100"
   assert_file_contains "$SANDBOX/p.log" "watches OLD on 10.0.0.5:9100, not in the inventory"
 }
+
+test_rule_shape_instant_query_and_series_condition() {
+  # The shape every rule had until 2026-12-14 (range query, threshold gt 0)
+  # left homelab-check-failed in Error; the repo's rules must all pass.
+  RC=0
+  python3 - > "$SANDBOX/p.log" 2>&1 <<EOF2 || RC=$?
+import subprocess, sys, yaml; sys.path.insert(0, '$REPO_DIR/scripts')
+from monitoring_policy import rule_shape_violations
+old = yaml.safe_load(subprocess.run(["git", "-C", "$REPO_DIR", "show",
+    "2bb5cf2:iac/docker/kwsdisplay/monitoring/grafana/provisioning/alerting/alert_rules.yml"],
+    capture_output=True, text=True, check=True).stdout)
+print("\n".join(rule_shape_violations(old)))
+print("CURRENT", rule_shape_violations(yaml.safe_load(open(
+    "$REPO_DIR/iac/docker/kwsdisplay/monitoring/grafana/provisioning/alerting/alert_rules.yml"))))
+EOF2
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/p.log")"
+  assert_file_contains "$SANDBOX/p.log" "alert homelab-check-failed: query A must be instant: true, range: false"
+  assert_file_contains "$SANDBOX/p.log" "alert homelab-host-down: condition B must be math"
+  assert_file_contains "$SANDBOX/p.log" "CURRENT []"
+}

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# scripts/check-policy.py stacks/probes rules, run against a copy of the repo:
+# a host listing a stack that does not exist, a stale probe exemption, and no
+# Docker CLI each fail with a clear message.
+
+policy_copy() { # $SANDBOX/r: the files check-policy reads
+  P="$SANDBOX/r"
+  mkdir -p "$P/iac"
+  cp -r "$REPO_DIR/scripts" "$REPO_DIR/inventory" "$REPO_DIR/config" "$P/"
+  cp -r "$REPO_DIR/iac/docker" "$REPO_DIR/iac/kubernetes" "$P/iac/"
+  rm -f "$P/iac/kubernetes/secrets.yaml"
+}
+
+fake_docker() { # only the two local, read-only calls check-policy makes
+  cat > "$SANDBOX/bin/docker" <<'EOF2'
+#!/bin/sh
+case "$1 $2" in
+  "compose version") echo "Docker Compose version v2-fake"; exit 0 ;;
+  "compose -f") case " $* " in *" config -q "*) exit 0 ;; esac ;;
+esac
+echo "BLOCKED in tests: docker $*" >&2
+exit 99
+EOF2
+  chmod +x "$SANDBOX/bin/docker"
+}
+
+policy() {
+  fake_docker
+  RC=0
+  python3 "$P/scripts/check-policy.py" > "$SANDBOX/p.log" 2>&1 || RC=$?
+}
+
+test_copy_passes() {
+  policy_copy
+  policy
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/p.log")"
+}
+
+test_host_listing_a_missing_stack_fails() {
+  policy_copy
+  sed -i 's/stacks: \[filebrowser, autoheal\]/stacks: [filebrowser, nosuchstack, autoheal]/' "$P/inventory/hosts.yml"
+  assert_file_contains "$P/inventory/hosts.yml" nosuchstack
+  policy
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/p.log" "files: lists stack 'nosuchstack' in inventory/hosts.yml, but there is no iac/docker/files/nosuchstack/ or iac/docker/_shared/nosuchstack/"
+}
+
+test_stale_probe_exemption_fails() {
+  policy_copy
+  sed -i 's|^probe_exempt: {}|probe_exempt:\n  tools/gone/app: removed long ago|' "$P/iac/docker/policy.yml"
+  policy
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/p.log" "tools/gone/app: stale exemption in iac/docker/policy.yml"
+}
+
+test_missing_docker_is_a_clear_error() {
+  policy_copy
+  mkdir -p "$SANDBOX/nodocker"
+  ln -s "$(command -v python3)" "$SANDBOX/nodocker/python3"
+  RC=0
+  PATH="$SANDBOX/nodocker" python3 "$P/scripts/check-policy.py" > "$SANDBOX/p.log" 2>&1 || RC=$?
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/p.log" "check-policy: \`docker\` not found on PATH"
+  assert_file_lacks "$SANDBOX/p.log" "Traceback"
+}

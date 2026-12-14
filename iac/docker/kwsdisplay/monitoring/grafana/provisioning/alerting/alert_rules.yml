@@ -1,4 +1,12 @@
 apiVersion: 1
+# Every rule has one shape (scripts/monitoring_policy.py enforces it):
+#   A  Prometheus, instant: true, range: false: one value per series. A range
+#      query gave B whole time series, which Grafana cannot turn into alert
+#      instances ("duplicate results with labels {}": rule stuck in Error).
+#   B  math `is_number($A) || is_nan($A) || is_inf($A)`: 1 for every series A
+#      returns, so a rule fires exactly when its query returns a series, as
+#      the promtool tests assume. The old `threshold gt 0` never fired for
+#      filters whose value is 0 (`x == 0`). Found and fixed 2026-12-14.
 # PAUSED since 2026-10-23 (the rules matched no data and fired constantly).
 # Root cause fixed 2026-12-11: Prometheus scrapes burndev as job="node-hosts",
 # so the collector's own job label arrives as exported_job; selectors below use it.
@@ -41,20 +49,15 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: homelab_backup_state{state="failed"} == 1
           - refId: B
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 1m
@@ -77,20 +80,15 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: homelab_backup_state{state="stale"} == 1
           - refId: B
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 5m
@@ -113,6 +111,8 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: |-
                 homelab_backup_state{state="unknown"} == 1
                 or homelab_backup_collector_success == 0
@@ -120,15 +120,8 @@ groups:
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 15m
@@ -151,6 +144,8 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: |-
                 absent(homelab_backup_state{exported_job="app-data", state="ok"})
                 or absent(homelab_backup_state{exported_job="vzdump-pve-core", state="ok"})
@@ -164,15 +159,8 @@ groups:
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 15m
@@ -196,20 +184,15 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: homelab_backup_completed_targets{exported_job="app-data"} < homelab_backup_expected_targets{exported_job="app-data"}
           - refId: B
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 1m
@@ -233,20 +216,15 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: homelab_backup_completed_guests{exported_job=~"vzdump-.*"} < homelab_backup_expected_guests{exported_job=~"vzdump-.*"}
           - refId: B
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 1m
@@ -270,20 +248,15 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: homelab_backup_storage_free_bytes / homelab_backup_storage_total_bytes < 0.1
           - refId: B
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 1m
@@ -306,20 +279,15 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: (time() - homelab_backup_collector_last_run_seconds > 600) or absent(homelab_backup_collector_last_run_seconds)
           - refId: B
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 2m
@@ -342,20 +310,15 @@ groups:
               to: 0
             model:
               refId: A
+              instant: true
+              range: false
               expr: node_textfile_scrape_error == 1
           - refId: B
             datasourceUid: __expr__
             model:
               refId: B
-              type: threshold
-              expression: A
-              conditions:
-                - evaluator:
-                    type: gt
-                    params:
-                      - 0
-                  operator:
-                    type: and
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
         noDataState: OK
         execErrState: Alerting
         for: 1m
@@ -384,20 +347,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: homelab_check_success == 0
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 5m
@@ -418,20 +376,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: (time() - homelab_health_last_run_timestamp > 129600) or absent(homelab_health_last_run_timestamp)
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 5m
@@ -452,20 +405,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: homelab_containers_unhealthy > 0
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 10m
@@ -486,20 +434,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: homelab_containers_check_ok == 0
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 10m
@@ -520,20 +463,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: homelab_guest_stopped_onboot == 1
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 30m
@@ -554,20 +492,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: homelab_guest_autostart_failed > 0
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 1m
@@ -588,20 +521,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: homelab_guest_autostart_state_unknown > 0
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 1m
@@ -622,20 +550,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: probe_success{job="blackbox-icmp"} == 0
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 5m
@@ -644,6 +567,38 @@ groups:
         description: '{{ $labels.instance }} has not answered ICMP for 5 minutes.'
       labels:
         severity: critical
+        homelab: health
+    - uid: homelab-tls-expiry
+      # Stands in for ACME expiry emails (Let's Encrypt stopped sending them
+      # in 2025; the Caddyfile sets no account email). blackbox-edge probes
+      # through the VIP, so this sees the master's certificates.
+      title: TLS certificate expires within 14 days
+      condition: B
+      data:
+      - refId: A
+        datasourceUid: PBFA97CFB590B2093
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          instant: true
+          range: false
+          expr: (probe_ssl_earliest_cert_expiry{job="blackbox-edge"} - time()) / 86400 < 14
+      - refId: B
+        datasourceUid: __expr__
+        model:
+          refId: B
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
+      noDataState: OK
+      execErrState: Error
+      for: 1h
+      annotations:
+        summary: TLS certificate expiring
+        description: '{{ $labels.instance }} certificate expires in under 14 days; Caddy renews at 30, so renewal is failing (check the Cloudflare DNS-01 token and caddy logs on LXC 103/101).'
+      labels:
+        severity: warning
         homelab: health
     - uid: homelab-disk-full
       title: Filesystem over 85% full
@@ -656,20 +611,15 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: 1 - node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs"} / node_filesystem_size_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs"} > 0.85
       - refId: B
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 30m
@@ -690,6 +640,8 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: |-
             absent(smartmon_device_info{instance="192.168.1.50:9100", serial_number="S6PTNM0TA13441Y"})
             or absent(smartmon_device_info{instance="192.168.1.50:9100", serial_number="ZXA2A33D"})
@@ -701,15 +653,8 @@ groups:
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 30m
@@ -730,6 +675,8 @@ groups:
           to: 0
         model:
           refId: A
+          instant: true
+          range: false
           expr: |-
             (smartmon_device_smart_healthy{instance="192.168.1.50:9100"} == 0)
               * on(instance, disk) group_left(serial_number) smartmon_device_info{instance="192.168.1.50:9100"}
@@ -737,15 +684,8 @@ groups:
         datasourceUid: __expr__
         model:
           refId: B
-          type: threshold
-          expression: A
-          conditions:
-          - evaluator:
-              type: gt
-              params:
-              - 0
-            operator:
-              type: and
+          type: math
+          expression: is_number($A) || is_nan($A) || is_inf($A)
       noDataState: OK
       execErrState: Error
       for: 5m

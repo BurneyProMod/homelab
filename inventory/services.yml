@@ -93,12 +93,12 @@ services:
     runtime: Docker
     endpoint: 192.168.1.64:8085
     public_host: files.burney.network
-    state: stopped
-    state_reason: fails to start (burndev NFS mount missing)
+    state: running
+    state_detail: healthy (2026-12-14 audit); the 2026-10 start failure (burndev NFS mount missing) no longer occurs
     data_class: replaceable
     importance: low
-    backup_status: none
-    verified: "2026-10-22"
+    backup_status: covered by app-data backup (/opt/filebrowser)
+    verified: "2026-12-14"
 
   # Apps (pve-exu)
   - name: Vikunja
@@ -175,12 +175,12 @@ services:
     runtime: Docker
     endpoint: 192.168.1.68:9999
     public_host: stash.burney.network
-    state: stopped
-    state_reason: fails to start (burndev NFS mount missing)
+    state: running
+    state_detail: healthy (2026-12-14 audit); the 2026-10 start failure (burndev NFS mount missing) no longer occurs
     data_class: important
     importance: low
     backup_status: covered by app-data backup
-    verified: "2026-10-22"
+    verified: "2026-12-14"
 
   - name: picode
     host: lxc-102
@@ -199,7 +199,7 @@ services:
     node: pve-gpu
     runtime: Docker
     endpoint: 192.168.1.61:2283
-    public_host: photos.burney.network
+    public_host: immich.burney.network
     state: running
     data_class: irreplaceable
     importance: critical
@@ -212,7 +212,7 @@ services:
     node: k3s-core
     runtime: containerd / k3s pod
     endpoint: NodePort 30081
-    public_host: notes.burney.network
+    public_host: trilium.burney.network
     state: running
     data_class: irreplaceable
     importance: high
@@ -314,7 +314,7 @@ services:
     host: burndev
     runtime: mergerfs + kernel nfsd
     endpoint: 192.168.1.50:/ (fsid=0)
-    public_host: SMB pool
+    state_detail: LAN share of the mergerfs pool (was recorded as public_host "SMB pool"); not published at the edge
     state: running
     data_class: mostly_replaceable
     importance: high

@@ -10,27 +10,11 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SECRET="${CADDY_SECRET_FILE:-$HOME/.secrets/docker-caddy.env}"
 CADDY_SRC="$REPO_DIR/config/caddy"
 
-# Per-node facts.
-declare -A NODE_LXC=(
-  [pve-core]=103
-  [pve-gpu]=101
-)
-declare -A LXC_IP=(
-  [103]=192.168.1.42
-  [101]=192.168.1.40
-)
-declare -A PEER_IP=(
-  [103]=192.168.1.40
-  [101]=192.168.1.42
-)
-declare -A ROUTER_ID=(
-  [103]=Caddy103
-  [101]=Caddy101
-)
-declare -A PRIORITY=(
-  [103]=150
-  [101]=100
-)
+# Per-node facts (scripts/lib/caddy-pair.sh): node and address from the
+# inventory.
+# shellcheck source=scripts/lib/caddy-pair.sh
+source "$REPO_DIR/scripts/lib/caddy-pair.sh"
+load_caddy_pair || exit 2
 
 DRIFT=0
 ERROR=0
@@ -40,22 +24,11 @@ lxc_run() {
   ssh -o ConnectTimeout=5 "root@$pve_host" "pct exec $lxc_id -- bash -c '$cmd'"
 }
 
-generate_keepalived() {
-  local lxc_id="$1"
-  sed -e "s/router_id Caddy103/router_id ${ROUTER_ID[$lxc_id]}/" \
-      -e "s/priority 150/priority ${PRIORITY[$lxc_id]}/" \
-      -e "s/unicast_src_ip 192.168.1.42/unicast_src_ip ${LXC_IP[$lxc_id]}/" \
-      -e "/unicast_peer {/,/}/s/192.168.1.40/${PEER_IP[$lxc_id]}/" \
-      "$CADDY_SRC/keepalived.conf.example"
-}
 
 # Compare a repo file to a live file on a node. Args: label lxc_id remote_path local_path
 check_file() {
   local label="$1" lxc_id="$2" remote_path="$3" local_path="$4" is_secret="${5:-false}"
-  local pve_host=""
-  for h in "${!NODE_LXC[@]}"; do
-    [ "${NODE_LXC[$h]}" = "$lxc_id" ] && pve_host="$h" && break
-  done
+  local pve_host="${PVE_HOST[$lxc_id]}"
 
   # ROOT is unset on the nodes; tests point it at a sandbox tree.
   local rc=0 tmp
@@ -89,7 +62,7 @@ check_file() {
   rm -f "$tmp"
 }
 
-for lxc_id in 103 101; do
+for lxc_id in "$CADDY_MASTER" "$CADDY_BACKUP"; do
   echo "== Checking LXC $lxc_id =="
   check_file "Caddyfile" "$lxc_id" "/etc/caddy/Caddyfile" "$CADDY_SRC/Caddyfile"
   check_file "caddy.env" "$lxc_id" "/etc/caddy/caddy.env" "$SECRET" true
