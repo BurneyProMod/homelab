@@ -125,7 +125,8 @@ test_deploy_and_drift_scripts_refuse_before_any_kubectl_write() {
     RC=0
     HOMELAB_K3S_CONTEXT=homelab \
       bash "$REPO_DIR/scripts/$s" > "$SANDBOX/s.log" 2>&1 || RC=$?
-    assert_eq "$RC" 1 "$s"
+    # deploy: 1 (refused); drift check: 2 (could not check, not "drift")
+    assert_eq "$RC" "$([ "$s" = check-k8s-drift.sh ] && echo 2 || echo 1)" "$s"
   done
   assert_file_lacks "$FAKE_LOG" " apply "
   assert_file_lacks "$FAKE_LOG" " diff "
@@ -158,4 +159,50 @@ test_deploy_fails_when_a_rollout_does_not_finish() {
   HOMELAB_K3S_CONTEXT=homelab bash "$REPO_DIR/scripts/deploy-k8s.sh" > "$SANDBOX/s.log" 2>&1 || RC=$?
   assert_eq "$RC" 1
   assert_file_contains "$SANDBOX/s.log" "NOT READY: default deployment/homebox"
+}
+
+# ── scripts/check-k8s-drift.sh exit codes: 0 clean, 1 drift, 2 error ────────
+k8s_drift() {
+  kubeconfig homelab https://192.0.2.70:6443 "$(CA trusted)"
+  live_uid homelab "$PIN_UID"; touch "$SANDBOX/kubeconfig/homelab.ok"
+  RC=0; bash "$REPO_DIR/scripts/check-k8s-drift.sh" > "$SANDBOX/d.log" 2>&1 || RC=$?
+}
+
+test_k8s_drift_clean_is_0() {
+  k8s_drift
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/d.log")"
+}
+
+test_k8s_drift_diff_is_1() {
+  mkdir -p "$SANDBOX/kubeconfig"; echo 1 > "$SANDBOX/kubeconfig/homelab.diff-rc"
+  k8s_drift
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: iac/kubernetes/apps/default.yaml"
+}
+
+test_k8s_drift_kubectl_failure_is_2_not_drift() {
+  mkdir -p "$SANDBOX/kubeconfig"; echo 2 > "$SANDBOX/kubeconfig/homelab.diff-rc"
+  k8s_drift
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/d.log" "ERROR: kubectl diff"
+  assert_file_lacks "$SANDBOX/d.log" "DRIFT:"
+}
+
+test_k8s_drift_secret_notfound_is_drift_other_errors_are_2() {
+  mkdir -p "$SANDBOX/kubeconfig"
+  echo 'Error from server (NotFound): secrets "x" not found' > "$SANDBOX/kubeconfig/homelab.secret-err"
+  k8s_drift
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: secret default/homarr-secret missing"
+  echo 'Unable to connect to the server: dial tcp: i/o timeout' > "$SANDBOX/kubeconfig/homelab.secret-err"
+  k8s_drift
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/d.log" "ERROR: cannot read secret default/homarr-secret"
+}
+
+test_k8s_drift_wrong_cluster_is_2() {
+  kubeconfig homelab https://192.0.2.70:6443 "$(CA trusted)"
+  live_uid homelab 99999999-0000-0000-0000-000000000000
+  RC=0; bash "$REPO_DIR/scripts/check-k8s-drift.sh" > "$SANDBOX/d.log" 2>&1 || RC=$?
+  assert_eq "$RC" 2
 }

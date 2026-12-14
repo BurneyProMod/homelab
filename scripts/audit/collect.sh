@@ -37,7 +37,7 @@ source scripts/lib-context.sh
 if require_k3s_context; then
 run k8s-workloads kubectl --context "$K3S_CONTEXT" get deploy,sts,ds,svc,pvc,ingress,cronjob -A -o json
 run k8s-pv kubectl --context "$K3S_CONTEXT" get pv -o json
-kubectl --context "$K3S_CONTEXT" diff -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >"$OUT/k8s-diff.txt" 2>&1; echo "k8s diff exit=$? (0 clean, 1 drift)" | tee "$OUT/k8s-diff.rc"
+kubectl --context "$K3S_CONTEXT" diff -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >"$OUT/k8s-diff.txt" 2>&1; echo "k8s diff exit=$? (0 clean, 1 drift, >1 error)" | tee "$OUT/k8s-diff.rc"
 else
   echo "FAIL k8s (cluster identity check failed; skipped)"
 fi

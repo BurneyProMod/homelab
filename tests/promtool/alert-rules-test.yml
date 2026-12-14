@@ -1,0 +1,129 @@
+# promtool unit tests for the Grafana alert queries (refId A of each rule in
+# iac/docker/kwsdisplay/monitoring/grafana/provisioning/alerting/alert_rules.yml).
+# scripts/test-alert-rules.sh turns each rule into a Prometheus alert named by
+# its uid (for: 0, no labels) and runs this file.
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  # Healthy: every job ok, collectors fresh -> a filter query returns nothing,
+  # which is why those rules use noDataState OK.
+  - interval: 1m
+    input_series:
+      - {series: 'homelab_backup_state{exported_job="app-data",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="app-data",state="failed"}', values: '0x15'}
+      - {series: 'homelab_backup_state{exported_job="vzdump-pve-core",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="vzdump-pve-exu",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="vzdump-pve-gpu",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="vzdump-pve-gpu",state="stale"}', values: '0x15'}
+      - {series: 'homelab_backup_state{exported_job="burndev-config",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="kwsdisplay-config",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="grafana-db",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="grafana-db",state="unknown"}', values: '0x15'}
+      - {series: 'homelab_backup_state{exported_job="homeassistant",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_completed_targets{exported_job="app-data"}', values: '19x15'}
+      - {series: 'homelab_backup_expected_targets{exported_job="app-data"}', values: '19x15'}
+      - {series: 'homelab_backup_completed_guests{exported_job="vzdump-pve-core"}', values: '7x15'}
+      - {series: 'homelab_backup_expected_guests{exported_job="vzdump-pve-core"}', values: '7x15'}
+      - {series: 'homelab_backup_storage_free_bytes{path="/b"}', values: '50x15'}
+      - {series: 'homelab_backup_storage_total_bytes{path="/b"}', values: '100x15'}
+      - {series: 'homelab_backup_collector_success', values: '1x15'}
+      # eval at 10m: time() = 600, so 590 is 10s old
+      - {series: 'homelab_backup_collector_last_run_seconds', values: '590x15'}
+      - {series: 'homelab_health_last_run_timestamp', values: '590x15'}
+      - {series: 'homelab_guest_autostart_state_unknown{node="pve-core"}', values: '0x15'}
+      - {series: 'homelab_containers_check_ok{host="burndev"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sda",serial_number="S6PTNM0TA13441Y"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sda"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sdb",serial_number="ZXA2A33D"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sdb"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sdc",serial_number="ZR50CADF"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sdc"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sdd",serial_number="9RGLH1XC"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sdd"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sde",serial_number="7PK9BHRC"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sde"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sdf",serial_number="WSD86GRJ"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sdf"}', values: '1x15'}
+    alert_rule_test:
+      - {eval_time: 10m, alertname: homelab-disk-missing, exp_alerts: []}
+      - {eval_time: 10m, alertname: homelab-disk-unhealthy, exp_alerts: []}
+      - {eval_time: 10m, alertname: homelab-containers-unknown, exp_alerts: []}
+      - {eval_time: 10m, alertname: backup-failed, exp_alerts: []}
+      - {eval_time: 10m, alertname: backup-stale, exp_alerts: []}
+      - {eval_time: 10m, alertname: backup-unknown, exp_alerts: []}
+      - {eval_time: 10m, alertname: backup-missing, exp_alerts: []}
+      - {eval_time: 10m, alertname: backup-app-data-incomplete, exp_alerts: []}
+      - {eval_time: 10m, alertname: backup-vzdump-incomplete, exp_alerts: []}
+      - {eval_time: 10m, alertname: backup-storage-low, exp_alerts: []}
+      - {eval_time: 10m, alertname: backup-collector-stale, exp_alerts: []}
+      - {eval_time: 10m, alertname: homelab-health-stale, exp_alerts: []}
+      - {eval_time: 10m, alertname: homelab-guest-autostart-unknown, exp_alerts: []}
+
+  # Broken: one job in each state, one job gone, collectors stopped.
+  - interval: 1m
+    input_series:
+      - {series: 'homelab_backup_state{exported_job="app-data",state="ok"}', values: '0x15'}
+      - {series: 'homelab_backup_state{exported_job="app-data",state="failed"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="vzdump-pve-core",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="vzdump-pve-exu",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="vzdump-pve-gpu",state="ok"}', values: '0x15'}
+      - {series: 'homelab_backup_state{exported_job="vzdump-pve-gpu",state="stale"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="burndev-config",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="kwsdisplay-config",state="ok"}', values: '1x15'}
+      - {series: 'homelab_backup_state{exported_job="grafana-db",state="ok"}', values: '0x15'}
+      - {series: 'homelab_backup_state{exported_job="grafana-db",state="unknown"}', values: '1x15'}
+      # homeassistant: no series at all
+      - {series: 'homelab_backup_completed_guests{exported_job="vzdump-pve-core"}', values: '6x15'}
+      - {series: 'homelab_backup_expected_guests{exported_job="vzdump-pve-core"}', values: '7x15'}
+      - {series: 'homelab_backup_collector_success', values: '0x15'}
+      - {series: 'homelab_backup_collector_last_run_seconds', values: '0x15'}
+      - {series: 'homelab_guest_autostart_state_unknown{node="pve-gpu"}', values: '1x15'}
+      # homelab_health_last_run_timestamp: absent
+      - {series: 'homelab_containers_check_ok{host="kwsdisplay"}', values: '0x15'}
+      # disks: boot disk renamed sdf -> sdg (fine), ZR50CADF fails SMART, WSD86GRJ gone
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sdg",serial_number="S6PTNM0TA13441Y"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sdg"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sda",serial_number="ZXA2A33D"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sda"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sdb",serial_number="ZR50CADF"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sdb"}', values: '0x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sdc",serial_number="9RGLH1XC"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sdc"}', values: '1x15'}
+      - {series: 'smartmon_device_info{instance="192.168.1.50:9100",disk="/dev/sdd",serial_number="7PK9BHRC"}', values: '1x15'}
+      - {series: 'smartmon_device_smart_healthy{instance="192.168.1.50:9100",disk="/dev/sdd"}', values: '1x15'}
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: homelab-disk-missing
+        exp_alerts: [{exp_labels: {instance: "192.168.1.50:9100", serial_number: WSD86GRJ}}]
+      - eval_time: 10m
+        alertname: homelab-disk-unhealthy
+        exp_alerts: [{exp_labels: {instance: "192.168.1.50:9100", disk: /dev/sdb, serial_number: ZR50CADF}}]
+      - eval_time: 10m
+        alertname: homelab-containers-unknown
+        exp_alerts: [{exp_labels: {host: kwsdisplay}}]
+      - eval_time: 10m
+        alertname: backup-failed
+        exp_alerts: [{exp_labels: {exported_job: app-data, state: failed}}]
+      - eval_time: 10m
+        alertname: backup-stale
+        exp_alerts: [{exp_labels: {exported_job: vzdump-pve-gpu, state: stale}}]
+      - eval_time: 10m
+        alertname: backup-unknown
+        exp_alerts:
+          - exp_labels: {exported_job: grafana-db, state: unknown}
+          - exp_labels: {}
+      - eval_time: 10m
+        alertname: backup-missing
+        exp_alerts: [{exp_labels: {exported_job: homeassistant, state: ok}}]
+      - eval_time: 10m
+        alertname: backup-vzdump-incomplete
+        exp_alerts: [{exp_labels: {exported_job: vzdump-pve-core}}]
+      - eval_time: 12m   # time() 720: last run at 0 is 720s old
+        alertname: backup-collector-stale
+        exp_alerts: [{exp_labels: {}}]
+      - eval_time: 10m
+        alertname: homelab-health-stale
+        exp_alerts: [{exp_labels: {}}]
+      - eval_time: 10m
+        alertname: homelab-guest-autostart-unknown
+        exp_alerts: [{exp_labels: {node: pve-gpu}}]

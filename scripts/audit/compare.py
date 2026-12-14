@@ -2,7 +2,8 @@
 """Compare collected live state (scripts/audit/collect.sh) with the repo.
 
 Prints a Markdown drift report. Each finding is one table row:
-area | item | repo says | live says. Exit 1 if any drift was found.
+area | item | repo says | live says. Exit 1 if any drift was found, 2 if the
+evidence is incomplete or unreadable (a crash is never reported as drift).
 
 Usage: python3 scripts/audit/compare.py [raw_dir] > report.md
 """
@@ -18,8 +19,18 @@ from pathlib import Path
 
 import yaml
 
+
+
+def _crash(kind, value, tb):  # an error must not look like "drift" (exit 1)
+    sys.__excepthook__(kind, value, tb)
+    sys.stdout.flush()
+    os._exit(2)
+
+
+sys.excepthook = _crash
+
 ROOT = Path(__file__).resolve().parents[2]
-RAW = Path(sys.argv[1]) if len(sys.argv) > 1 else sorted((ROOT / "audit").glob("*/raw"))[-1]
+RAW = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else sorted((ROOT / "audit").glob("*/raw"))[-1]
 
 # Live compose file -> tracked repo file, from each stack's `live-path` file.
 TRACKED_COMPOSE: dict[str, str] = {}
@@ -226,8 +237,10 @@ for item in k8s["items"]:
     if not re.search(rf"^\s*name:\s*{re.escape(name)}\s*$", tracked, re.M):
         drift("k8s", f"{kind} {ns}/{name}", "untracked", "live")
 diff_rc = (RAW / "k8s-diff.rc").read_text()
-if "exit=0" not in diff_rc:
+if "exit=1" in diff_rc:
     drift("k8s", "kubectl diff iac/kubernetes", "clean", "drift (see raw/k8s-diff.txt)")
+elif "exit=0" not in diff_rc:
+    raise RuntimeError(f"kubectl diff failed, see raw/k8s-diff.txt: {diff_rc.strip()}")
 
 # ---- Output ----------------------------------------------------------------
 print(f"# Drift report ({RAW.parent.name})\n")
