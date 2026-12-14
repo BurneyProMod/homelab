@@ -118,6 +118,10 @@ def build_inventory():
         if not host.get("ip"):
             raise ValueError(f"physical host {name} has no ip")
         hostvars[name] = {"ansible_host": host["ip"]}
+        if host.get("ssh_user") and name not in nodes:
+            # the login recorded in inventory/hosts.yml (Proxmox nodes use the
+            # Ansible admin user below)
+            hostvars[name]["ansible_user"] = host["ssh_user"]
         groups["physical"]["hosts"].append(name)
         add_stacks(name, host, name, hostvars, groups)
         if name in nodes:

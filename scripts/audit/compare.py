@@ -19,6 +19,10 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from k8s_policy import tracked_docs, untracked  # noqa: E402
+from health_policy import unexpected_failed_units  # noqa: E402
+
 
 
 def _crash(kind, value, tb):  # an error must not look like "drift" (exit 1)
@@ -40,8 +44,6 @@ for p in glob.glob(str(ROOT / "iac/docker/*/*/compose.yaml")):
     if meta.exists():
         TRACKED_COMPOSE[f"{host}:{meta.read_text().strip()}"] = str(Path(p).relative_to(ROOT))
 
-# LXC mounts that always show as failed inside unprivileged containers.
-NOISE_UNITS = re.compile(r"^(dev-mqueue|run-lock|tmp|run-rpc_pipefs|sys-kernel-.*)\.mount$")
 
 rows: list[tuple[str, str, str, str]] = []
 
@@ -183,8 +185,7 @@ for f in sorted(RAW.glob("*.txt")):
     if host.startswith(("pve-cluster", "k8s-")):
         continue
     s = sections(f)
-    failed = [u for u in s.get("systemd_failed", "").split()
-              if not NOISE_UNITS.match(u) and f"{host}:{u}" not in KNOWN_FAILED]
+    failed = unexpected_failed_units(host, s.get("systemd_failed", "").split(), KNOWN_FAILED)
     for u in failed:
         drift("systemd", f"{host} {u}", "(healthy)", "failed")
     cs = []
@@ -226,16 +227,9 @@ for host, cs in containers.items():
 
 # ---- Kubernetes ------------------------------------------------------------
 k8s = json.loads((RAW / "k8s-workloads.txt").read_text())
-tracked = ""
-for p in (ROOT / "iac/kubernetes").rglob("*.yaml"):
-    tracked += p.read_text()
-for item in k8s["items"]:
-    kind, meta = item["kind"], item["metadata"]
-    ns, name = meta.get("namespace", ""), meta["name"]
-    if ns in ("kube-system", "kube-state-metrics") or kind == "Service" and name == "kubernetes":
-        continue
-    if not re.search(rf"^\s*name:\s*{re.escape(name)}\s*$", tracked, re.M):
-        drift("k8s", f"{kind} {ns}/{name}", "untracked", "live")
+for item in untracked(k8s["items"], tracked_docs(ROOT / "iac/kubernetes"),
+                      skip_namespaces=("kube-system", "kube-state-metrics")):
+    drift("k8s", item, "untracked", "live")
 diff_rc = (RAW / "k8s-diff.rc").read_text()
 if "exit=1" in diff_rc:
     drift("k8s", "kubectl diff iac/kubernetes", "clean", "drift (see raw/k8s-diff.txt)")
@@ -244,7 +238,9 @@ elif "exit=0" not in diff_rc:
 
 # ---- Output ----------------------------------------------------------------
 print(f"# Drift report ({RAW.parent.name})\n")
-print(f"Raw evidence: `{RAW.relative_to(ROOT)}` (gitignored). {len(rows)} findings.\n")
+# The nightly health check keeps its evidence in ~/.local/state, outside the repo.
+shown = RAW.relative_to(ROOT) if RAW.is_relative_to(ROOT) else RAW
+print(f"Raw evidence: `{shown}` (gitignored). {len(rows)} findings.\n")
 area = None
 for r in sorted(rows, key=lambda r: r[0]):
     if r[0] != area:

@@ -1,0 +1,110 @@
+# Operator reference
+
+What you need installed, what each command reads and changes, which file owns
+which fact, the exit codes every check uses, and how to roll each kind of
+deploy back. Procedures (restore, unseal, updates) are in
+[runbook.md](runbook.md); adding things is in [howto-add.md](howto-add.md).
+
+Everything here runs from `burndev ~/dev/homelab`, the authoritative working
+tree and the only host with the secrets.
+
+> **burndev's cron runs scripts straight from this working tree.** The branch
+> checked out here is what the 04:30 config backup, the 5-minute backup
+> metrics and the 05:30 health check execute. Switching branches changes
+> production behaviour.
+
+## Required tools
+
+Versions are what burndev runs (2026-12-14). `make validate` needs all of the
+first group; nothing in it contacts a host.
+
+| Tool | Used by | Install |
+|------|---------|---------|
+| python3 ≥ 3.11 + PyYAML (3.13.5, 6.0.2) | every `*.py`, `lib-config.sh` (no PyYAML: every getter fails with "PyYAML is required") | `apt install python3-yaml` |
+| Docker CLI + compose plugin (29.10, v5.8) | `check-policy.py` stacks rule (`docker compose config`; missing: exit 2), `make rules-test` (promtool image) | Docker's apt repo |
+| ansible-core, ansible-lint, yamllint, shellcheck (2.19, 26.11, 1.38, 0.11) | `make lint`, every playbook | `make ansible-deps` (pinned in `iac/ansible/requirements.txt` / `.yml`, into `iac/ansible/.venv`) |
+| kubectl (1.36) with the pinned k3s context | `check-k8s-drift.sh`, `deploy-k8s.sh`, `make audit` | `scripts/lib-context.sh` refuses any other context |
+| SSH keys: `~/.ssh/id_ed25519_npburney_burndev` (Ansible, hosts), root on the Proxmox nodes | deploys, drift checks, `make audit` | see `iac/ansible/inventory/group_vars/all.yml` |
+| Secrets: `~/.secrets/docker-*.env`, `docker-*.tmpl.env`, `docker-caddy.env`, `secrets/homelab.env` | stack, Caddy and runner deploys | never committed; names in each stack's `.env.example` / `tmpl.env.example` |
+
+## Exit codes
+
+Every check uses one convention, so "could not look" is never read as
+"something is wrong" or "all is well":
+
+| Code | Meaning |
+|------|---------|
+| 0 | clean: checked, nothing differs |
+| 1 | drift or failure found (the report says what) |
+| 2 | could not check (host unreachable, tool missing, unreadable file): result unknown |
+| 75 | `restore-app-data.sh` only: a backup run holds the lock |
+
+Follow it: `check-caddy-drift.sh`, `check-backup-runner-drift.sh`,
+`check-k8s-drift.sh`, `check-servarr-drift.sh`, `check-policy.py` (2 = no
+Docker), `audit/compare.py` (via `make audit`), `restore-app-data.sh` (2 = usage
+error). The nightly `homelab-health-check.sh` publishes each check's code as
+`homelab_check_exit_code{check=...}`; its checks are `stacks caddy k8s
+backup-runner backup-freshness ha-backup inventory validate`.
+
+## Commands: what they read and change
+
+"Check" commands change nothing anywhere. Deploys change live hosts; run the
+check form first and read its diff.
+
+| Command | Reads | Changes | Check form |
+|---------|-------|---------|------------|
+| `make validate` | the repo | nothing | — |
+| `make render` | `inventory/hosts.yml`, `inventory/backup.yml` | writes `config/hosts.yaml` | `make render-check` |
+| `make audit` | every host over SSH, the k3s API (read-only) | writes `audit/<date>/raw/`, `audit/latest-drift.md` (gitignored) | — |
+| `make stacks-check` | every stack host | nothing (Ansible `--check --diff`) | — |
+| `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>*.env` | that host's stack files; recreates only the services whose config changed; on a failed health check restores the old files | `make stacks-check` (all hosts) |
+| `bash scripts/deploy-caddy.sh [--apply] [--node N]` | `config/caddy/`, `docker-caddy.env`, `config/hosts.yaml` (pair addresses) | without `--apply`: nothing. With it: files on LXC 101 then 103, reloads only what changed | the same command without `--apply` |
+| `bash scripts/deploy-backup-runner.sh` | `scripts/`, `config/hosts.yaml` | `/opt/homelab` and the cron entry on the runner LXC (`backup.runner`) | `check-backup-runner-drift.sh` |
+| `bash scripts/deploy-k8s.sh` | `iac/kubernetes/` | applies the manifests to k3s | `check-k8s-drift.sh` |
+| `make ansible-proxmox-update` / `-nodes-update` | inventory | apt upgrades on guests / rolling node upgrade **with reboots** | the `-check` targets |
+| `make ansible-proxmox-vzdump` | inventory | `/etc/vzdump.conf` on the nodes | `-vzdump-check` |
+| `restore-app-data.sh restore ... [--apply]` | NAS recovery points | without `--apply`: nothing. With it: a `.restored-<ts>` copy beside the original; never the live path | `restore-app-data.sh verify` |
+| `bash scripts/sync-synology.sh` | the repo, **including `secrets/` and `.git`** | mirrors to the NAS with `--delete` | — |
+
+## Who owns which fact
+
+Edit the source; everything else is generated or deployed from it. Live state
+wins when it disagrees: record it (`make audit` shows the differences), do not
+hide it.
+
+| Fact | Edit | Generated / consumed by | Deployed by | Drift check |
+|------|------|-------------------------|-------------|-------------|
+| Hosts, guests, IPs, nodes, roles, logins (`ssh_user`), stacks, backup sources | `inventory/hosts.yml` | Ansible inventory (`homelab.py`), `config/hosts.yaml`, Caddy pair addresses, runner location | — | `make audit`, `make validate` (semantic rules in `scripts/inventory_policy.py`) |
+| Services, network, storage records | `inventory/{services,network,storage}.yml` | `network.yml public_hosts` is checked against the Caddyfile | — | `make validate` (`edge`, inventory rules) |
+| Backup runner settings | `inventory/backup.yml` | `config/hosts.yaml` (**never edit it**: `make render`) | `deploy-backup-runner.sh` | `check-backup-runner-drift.sh` |
+| Compose stacks | `iac/docker/<host>/<stack>/` (`_shared/` for all hosts) | — | `make deploy-stacks` | `make stacks-check` |
+| Stack secrets | `~/.secrets/docker-<stack>.env` / `.tmpl.env` on burndev | names listed in `.env.example` / `tmpl.env.example` (policy rule `env`) | `make deploy-stacks` | `make stacks-check` |
+| Edge Caddy + keepalived | `config/caddy/` (keepalived master/backup roles: `scripts/lib/caddy-pair.sh`) | — | `deploy-caddy.sh` | `check-caddy-drift.sh` |
+| k3s apps | `iac/kubernetes/` | — | `deploy-k8s.sh` | `check-k8s-drift.sh` |
+| Policy exceptions | `iac/docker/policy.yml` (each with a reason) | `check-policy.py`, `validate-inventory.py` | — | `make validate` |
+| Alert rules, dashboards | `iac/docker/kwsdisplay/monitoring/` | — | `make deploy-stacks HOST=kwsdisplay STACK=monitoring` | `make rules-test`, `make stacks-check` |
+| burndev cron | `iac/backup/*.cron` | — | by hand (see each file's header): root files copied to `/etc/cron.d/`, `crontab iac/backup/burndev-user.cron` | compare `/etc/cron.d/` and `crontab -l` with the repo |
+
+## Scheduled jobs
+
+| When | Where | What |
+|------|-------|------|
+| every 5 min | burndev root cron | `backup-metrics.sh` → node-exporter textfile |
+| 04:00 | runner LXC (`backup.runner`) | `backup-app-data.sh` (pauses OpenBao, stops other sources, copies, restarts) |
+| 04:30 | burndev root cron | `backup-burndev-config.sh` |
+| 05:30 | burndev user cron | `homelab-health-check.sh` (read-only) |
+| vzdump schedule | Proxmox cluster jobs | guest images (`make backup-check` for freshness) |
+
+Logs: `/var/log/homelab/*.log` (root jobs), `~/.local/state/homelab/` (health
+check), `/var/log/backup-app-data.log` on the runner.
+
+## Rollback by deploy type
+
+| Deploy | Automatic | By hand |
+|--------|-----------|---------|
+| Compose stack | a failed health check restores the previous files from `/var/tmp/compose-rollback-<stack>.tar` and brings the stack back up; the copy is dropped after success | `git revert` the change, `make deploy-stacks HOST=h STACK=s` |
+| Caddy pair | a node that fails validation or its health check is restored from `/root/caddy-rollback-<ts>/` and the run stops before its peer | copy `/root/caddy-rollback-<ts>/files/<name>` back to the path in its `MANIFEST`, `systemctl daemon-reload`, restart caddy and keepalived |
+| Backup runner | — | restore `/root/homelab-runner-rollback-*.tar` on the runner, or redeploy the previous commit |
+| k3s manifests | — | `git revert`, `deploy-k8s.sh` |
+| App data | — | `restore-app-data.sh` (runbook "Restore app data from a recovery point") |
+| OpenBao (any restart) | — | it comes back **sealed**: unseal with 2 of 3 keys (runbook "OpenBao after a restart"). Autoheal never restarts it (`policy.yml autoheal_never`) |

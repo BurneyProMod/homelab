@@ -143,6 +143,32 @@ def alert_rule_violations(rules: dict) -> list[str]:
     return out
 
 
+CONDITION_EXPR = "is_number($A) || is_nan($A) || is_inf($A)"
+
+
+def rule_shape_violations(rules: dict) -> list[str]:
+    """Every rule: A an instant Prometheus query, condition B the math
+    expression that is 1 for each series A returns. A range query leaves the
+    rule in Error; a threshold on the filtered value misses `x == 0`."""
+    out = []
+    for g in rules.get("groups", []):
+        for r in g.get("rules", []):
+            uid = r.get("uid")
+            data = {q.get("refId"): q for q in r.get("data", [])}
+            a = (data.get("A") or {}).get("model") or {}
+            b = (data.get("B") or {}).get("model") or {}
+            if r.get("condition") != "B" or set(data) != {"A", "B"}:
+                out.append(f"alert {uid}: expected queries A and B with condition B")
+                continue
+            if a.get("instant") is not True or a.get("range") is not False:
+                out.append(f"alert {uid}: query A must be instant: true, range: false "
+                           "(a range query leaves the rule in Error)")
+            if b.get("type") != "math" or b.get("expression") != CONDITION_EXPR:
+                out.append(f"alert {uid}: condition B must be math `{CONDITION_EXPR}` "
+                           "(fires for every series A returns)")
+    return out
+
+
 def disk_rule_violations(inventory: dict, rules: dict) -> list[str]:
     """homelab-disk-missing must list exactly the inventory's disks (by
     serial, on that host's node-exporter), boot disk included."""

@@ -2,9 +2,9 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # lib-config.sh — read config/hosts.yaml for every deploy/backup script.
 #
-# Requires: python3 with PyYAML (validate.sh already depends on this; if yamllint
-# is present, PyYAML is present). Falls back to a plain-grep parser if PyYAML is
-# missing so the repo stays usable on a fresh host (rebuild scenario).
+# Requires: python3 with PyYAML (Debian: apt install python3-yaml). Without it
+# every getter fails with that message: there is no text-based fallback, since
+# a wrong host or IP is worse than no answer.
 #
 # Usage (after sourcing):
 #   cfg_guests            # "vmid node name ip type enabled role stack" lines
@@ -14,8 +14,11 @@
 #   cfg_nas               # "host ip share" + mount paths via cfg_nas_mount HOST
 #   cfg_k3s               # "server nodes..." + kubeconfig via cfg_k3s_kubeconfig
 #   cfg_backup            # "runner ssh_key runner_uid schedule"
+#   cfg_guest_named NAME  # "vmid node ip" of the one guest with that name
+#   cfg_guests_role ROLE  # "vmid node ip" per guest with that role
 #
-# All getters exit 1 (with a message on stderr) if hosts.yaml is missing.
+# All getters exit 1 (with a message on stderr) if hosts.yaml is missing or
+# PyYAML is not installed.
 # ─────────────────────────────────────────────────────────────────────────────
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,17 +30,17 @@ _cfg_require_file() {
   [ -f "$HOSTS_YAML" ] || _cfg_die "config/hosts.yaml not found at $HOSTS_YAML (copy from hosts.yaml.example if this is a fresh clone)"
 }
 
-# YAML -> bash via python3 (one call per query; repo is small, keep it simple
-# and dependency-free).
+# YAML -> bash via python3 + PyYAML (one call per query).
 _cfg_py() {
   _cfg_require_file || return 1
-  python3 - "$HOSTS_YAML" "$1" <<'PYEOF'
+  python3 - "$HOSTS_YAML" "$@" <<'PYEOF'
 import sys, os
 
 try:
     import yaml
 except ImportError:
-    sys.exit(3)  # caller falls back to grep parser
+    sys.exit("lib-config: python3 PyYAML is required to read config/hosts.yaml "
+             "(Debian: apt install python3-yaml)")
 
 def load():
     with open(sys.argv[1]) as f:
@@ -112,7 +115,24 @@ def emit_standalone_backup(d):
             continue
         print(f"{blabel} {s.get('ip','')} {s.get('ssh_user','npburney')} {s.get('btype','native')} {s.get('bjump','-')} {s.get('sources','')}")
 
+def emit_guest_named(d):
+    # "vmid node ip" of the one enabled guest called argv[3]; exit 5 if none
+    # or several (names are not unique: both Caddy LXCs are "caddy")
+    hits = [g for g in d.get("guests", []) if g.get("enabled", True) and g.get("name") == sys.argv[3]]
+    if len(hits) != 1:
+        sys.exit(5)
+    g = hits[0]
+    print(f"{g['vmid']} {g['node']} {g.get('ip','')}")
+
+def emit_guests_role(d):
+    # "vmid node ip" per enabled guest with role argv[3], by vmid
+    for g in sorted(d.get("guests", []), key=lambda g: g["vmid"]):
+        if g.get("enabled", True) and g.get("role") == sys.argv[3]:
+            print(f"{g['vmid']} {g['node']} {g.get('ip','')}")
+
 funcs = {
+    "guest-named": emit_guest_named,
+    "guests-role": emit_guests_role,
     "guests": emit_guests,
     "guests-all": emit_all_guests,
     "guests-backup": emit_guests_backup,
@@ -134,36 +154,13 @@ else:
 PYEOF
 }
 
-# Plain-grep fallback (no PyYAML): extracts list values for the known shapes.
-_cfg_grep_fallback() {
-  _cfg_require_file || return 1
-  local query="$1"
-  case "$query" in
-    guests)
-      grep -E "vmid:|name:|ip:|type:|enabled:|role:|stack:" "$HOSTS_YAML" \
-        | tr -d ' {}-' | sed -E 's/:[[:space:]]*/:/g' \
-        | awk -F: '{a[$1]=$2} /vmid:/{if (a["enabled"]=="true"||a["enabled"]==""){print a["vmid"],a["node"],a["name"],a["ip"],a["type"],a["role"],a["stack"]}}' \
-        | sed 's/^/fallback /'
-      ;;
-    nodes)
-      grep -E "name:|ip:|ssh_user:" "$HOSTS_YAML" | grep -A2 -B2 "pve-" \
-        | tr -d ' {}-' | sed -E 's/:[[:space:]]*/:/g' \
-        | awk -F: '/pve-/{n=$2} /ip:/{i=$2} /ssh_user:/{print n,i,$2}' | sort -u
-      ;;
-    *) _cfg_die "no grep fallback for query '$query'" ;;
-  esac
-}
-
 # ── Public getters ───────────────────────────────────────────────────────────
 
 # cfg_guests: enabled guests, one per line: vmid node name ip type role stack
 cfg_guests() {
   local out
-  out="$(_cfg_py guests)" || true
-  if [ -z "$out" ]; then
-    out="$(_cfg_grep_fallback guests 2>/dev/null | sed 's/^fallback //')"
-  fi
-  [ -n "$out" ] || _cfg_die "no enabled guests in hosts.yaml"
+  out="$(_cfg_py guests)" || { _cfg_die "cannot read guests"; return 1; }
+  [ -n "$out" ] || { _cfg_die "no enabled guests in hosts.yaml"; return 1; }
   echo "$out"
 }
 
@@ -192,7 +189,7 @@ cfg_guest_stack() {
 }
 
 # cfg_nodes: proxmox nodes, one per line: name ip ssh_user
-cfg_nodes() { _cfg_py nodes || _cfg_grep_fallback nodes; }
+cfg_nodes() { _cfg_py nodes || _cfg_die "cannot read proxmox_nodes"; }
 
 # cfg_nas: "host ip share"
 cfg_nas() { _cfg_py nas; }
@@ -206,15 +203,21 @@ cfg_k3s() { _cfg_py k3s; }
 # cfg_backup: "runner ssh_key runner_uid schedule"
 cfg_backup() { _cfg_py backup; }
 
+# cfg_guest_named NAME: "vmid node ip" of the one enabled guest with that name
+cfg_guest_named() { _cfg_py guest-named "$1" || _cfg_die "no single enabled guest named '$1' in $HOSTS_YAML"; }
+
+# cfg_guests_role ROLE: "vmid node ip" per enabled guest with that role
+cfg_guests_role() { _cfg_py guests-role "$1" || _cfg_die "cannot read guests"; }
+
 # Backup getters are strict: a reader failure is returned to the caller (no
-# grep fallback, no `|| true`), and an empty list is a valid answer. The
-# backup runner compares what it parsed with cfg_backup_targets.
+# `|| true`), and an empty list is a valid answer. The backup runner compares
+# what it parsed with cfg_backup_targets.
 
 # cfg_guests_backup: enabled guests with backup fields, one per line:
 #   blabel ip btype bjump pause sources   (pause: comma-joined, or "-")
 cfg_guests_backup() { _cfg_py guests-backup || _cfg_die "cannot read guests (exit $?)"; }
 
-# cfg_guests_strict: like cfg_guests, without the grep fallback
+# cfg_guests_strict: like cfg_guests, but an empty list is a valid answer
 cfg_guests_strict() { _cfg_py guests || _cfg_die "cannot read guests (exit $?)"; }
 
 # cfg_pg_targets: postgres dump targets, one per line:

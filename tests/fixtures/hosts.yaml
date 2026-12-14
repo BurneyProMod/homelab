@@ -3,6 +3,9 @@ guests:
   - { vmid: 900, node: pve-test, name: app1, ip: 192.0.2.10, type: lxc, enabled: true, role: "", stack: "", blabel: app1, btype: native, bjump: "-", sources: "/srv/app1" }
   - { vmid: 901, node: pve-test, name: app2, ip: 192.0.2.20, type: lxc, enabled: true, role: "", stack: "", blabel: app2, btype: docker, bjump: "-", sources: "/srv/app2" }
   - { vmid: 902, node: pve-test, name: dbhost, ip: 192.0.2.30, type: lxc, enabled: true, role: "", stack: "", blabel: dbhost, btype: docker, bjump: "-", sources: "/srv/db" }
+  - { vmid: 101, node: pve-b, name: caddy, ip: 192.0.2.40, type: lxc, enabled: true, role: edge, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
+  - { vmid: 103, node: pve-a, name: caddy, ip: 192.0.2.42, type: lxc, enabled: true, role: edge, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
+  - { vmid: 115, node: pve-a, name: operations, ip: 192.0.2.65, type: lxc, enabled: true, role: ops, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
   - { vmid: 920, node: pve-test, name: k3s-a, ip: 192.0.2.70, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
   - { vmid: 921, node: pve-test, name: k3s-b, ip: 192.0.2.71, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
   - { vmid: 922, node: pve-test, name: k3s-c, ip: 192.0.2.72, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
@@ -11,6 +14,9 @@ pg_targets:
   - { blabel: dbhost, ip: 192.0.2.30, container: db-1, user: app, scope: cluster, database: "" }
 
 standalone: []
+
+backup:
+  runner: operations
 
 backup_targets:
   - "guest:app1"
