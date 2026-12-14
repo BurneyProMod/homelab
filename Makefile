@@ -1,4 +1,4 @@
-.PHONY: test lint policy k8s-validate stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test lint policy rules-test k8s-validate stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
 
 help:
 	@echo "Available targets:"
@@ -9,6 +9,7 @@ help:
 	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
 	@echo "  make deploy-stacks HOST=x [STACK=a,b] - deploy Compose stacks to one host"
 	@echo "  make lint / policy  - yamllint, shellcheck, ansible-lint / repo policy rules"
+	@echo "  make rules-test     - promtool tests of the alert queries (needs promtool or Docker)"
 	@echo "  make audit          - collect live state (read-only) and diff it against the repo"
 	@echo "  make ansible-ping   - check SSH reachability of every host"
 	@echo "  make ansible-health - read-only health report for Linux hosts"
@@ -34,7 +35,7 @@ render-check:
 
 audit:
 	bash scripts/audit/collect.sh
-	python3 scripts/audit/compare.py > audit/latest-drift.md; echo "drift report: audit/latest-drift.md"
+	python3 scripts/audit/compare.py > audit/latest-drift.md; rc=$$?; echo "drift report: audit/latest-drift.md (exit $$rc: 0 clean, 1 drift, 2 error)"; exit $$rc
 
 V := iac/ansible/.venv/bin
 SHELL_SCRIPTS := iac/ansible/files/proxmox/homelab-guest-autostart $(wildcard scripts/*.sh scripts/lib/*.sh scripts/audit/*.sh config/caddy/*.sh tests/*.sh tests/fakes/*)
@@ -49,6 +50,11 @@ test:
 
 policy:
 	python3 scripts/check-policy.py
+
+# promtool unit tests of the Grafana alert queries; needs promtool or Docker
+# with the prom/prometheus image (e.g. run on kwsdisplay). Not in validate.
+rules-test:
+	bash scripts/test-alert-rules.sh
 
 k8s-validate:
 	kubectl apply --dry-run=client --validate=false -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >/dev/null && echo "OK: k8s manifests parse"

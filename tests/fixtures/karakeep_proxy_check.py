@@ -77,6 +77,14 @@ elif scenario == "many":
     res["status"] = 200 if codes == [200] * 30 else codes
 res["upstream_saw_effort"] = [d.get("reasoning_effort") for d in seen if isinstance(d, dict)]
 res["alive"] = proc.poll() is None
+# The proxy logs after it has answered: give the line time to land before
+# stopping it (under parallel test load it can lag the response).
+if env.get("PROXY_LOG_PROMPTS", "stats") != "off" and scenario != "many":
+    for _ in range(60):
+        if any(f.startswith("p.jsonl") and os.path.getsize(os.path.join(work, f))
+               for f in os.listdir(work)):
+            break
+        time.sleep(0.05)
 proc.terminate(); proc.wait(5)
 logs = sorted(f for f in os.listdir(work) if f.startswith("p.jsonl"))
 res["logs"] = logs

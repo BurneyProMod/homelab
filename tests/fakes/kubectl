@@ -2,6 +2,9 @@
 # Fake local kubectl. Answers only:
 #   config view --raw --minify --context C -o json  from $SANDBOX/kubeconfig/C.json
 #   --context C get namespace kube-system ...        from $SANDBOX/kubeconfig/C.uid
+#   --context C diff ...            exit with C.diff-rc if it exists
+#   --context C get secret ...      C.secret-err: print it, exit 1; with -o
+#                                   jsonpath print a dummy value
 #   --context C <anything else>                      logged, exit 0 if C.ok exists
 # Anything else is blocked.
 echo "kubectl $*" >> "$FAKE_LOG"
@@ -19,6 +22,13 @@ if [ "$1" = "--context" ]; then
   fi
   if [ -f "$KC/$ctx.rollout-fail" ] && echo "$*" | grep -q "rollout status"; then
     echo "$*" | grep -qF -- "$(cat "$KC/$ctx.rollout-fail")" && { echo "timed out waiting" >&2; exit 1; }
+  fi
+  if [ "$1" = diff ] && [ -f "$KC/$ctx.diff-rc" ]; then
+    echo "-  type: RollingUpdate"; exit "$(cat "$KC/$ctx.diff-rc")"
+  fi
+  if [ "$1 $2" = "get secret" ]; then
+    [ -f "$KC/$ctx.secret-err" ] && { cat "$KC/$ctx.secret-err" >&2; exit 1; }
+    echo "$*" | grep -q jsonpath && printf 'eA=='
   fi
   [ -f "$KC/$ctx.ok" ] && exit 0
 fi

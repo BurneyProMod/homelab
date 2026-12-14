@@ -1,0 +1,41 @@
+---
+# burndev: node-exporter textfile directory.
+#
+# 1. The Debian collectors (smartmon, nvme, apt timers) write to
+#    /var/lib/prometheus/node-exporter/, but node-exporter here reads
+#    /var/lib/node-exporter/textfile_collector/, so burndev's SMART data never
+#    reached Prometheus (found 2026-12-13). Symlink their files in.
+# 2. Let npburney create files in the directory (group + sticky bit), so
+#    scripts/homelab-health-check.sh can publish by atomic rename. The sticky
+#    bit keeps it from removing or renaming root's homelab_backup.prom.
+#
+# Changes nothing running; node-exporter picks the files up on its next scrape.
+#   ansible-playbook playbooks/burndev-textfile.yml --check --diff -K
+#   ansible-playbook playbooks/burndev-textfile.yml --diff -K
+# Rollback: remove the three symlinks; chgrp prometheus + chmod 0755 the dir.
+- name: node-exporter textfile directory on burndev
+  hosts: burndev
+  gather_facts: false
+  become: true
+  vars:
+    textfile_dir: /var/lib/node-exporter/textfile_collector
+    textfile_owner: prometheus
+    textfile_writer_group: npburney
+    textfile_debian_dir: /var/lib/prometheus/node-exporter
+    textfile_debian_files: [smartmon.prom, nvme.prom, apt.prom]
+  tasks:
+    - name: Textfile directory writable by the health check, sticky
+      ansible.builtin.file:
+        path: "{{ textfile_dir }}"
+        state: directory
+        owner: "{{ textfile_owner }}"
+        group: "{{ textfile_writer_group }}"
+        mode: "01775"
+
+    - name: Debian collector files visible to node-exporter
+      ansible.builtin.file:
+        src: "{{ textfile_debian_dir }}/{{ item }}"
+        dest: "{{ textfile_dir }}/{{ item }}"
+        state: link
+        force: true   # target may not exist yet (a timer that has not run)
+      loop: "{{ textfile_debian_files }}"

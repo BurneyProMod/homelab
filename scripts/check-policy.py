@@ -15,6 +15,10 @@ Rules:
            bind.create_host_path: false (scripts/compose_policy.py).
   rollout  a k3s Deployment that mounts a ReadWriteOnce PVC uses strategy
            Recreate (scripts/k8s_policy.py).
+  monitoring  dashboard queries name only scraped jobs/instances, and
+           blackbox-icmp pings every always-on inventory host, guest and the
+           Caddy VIP, nothing else; no alert that filters treats no data as
+           alerting (scripts/monitoring_policy.py).
   backup   every non-k3s guest in inventory/hosts.yml declares `backup:`
            (null = vzdump image only).
 
@@ -32,6 +36,8 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from k8s_policy import rollout_violations  # noqa: E402
 from compose_policy import unguarded_binds  # noqa: E402
+from monitoring_policy import (alert_rule_violations, disk_rule_violations,  # noqa: E402
+                               icmp_violations, selector_violations)
 
 ROOT = Path(__file__).resolve().parents[1]
 STACKS = ROOT / "iac/docker"
@@ -119,8 +125,23 @@ k8s_docs = [d for f in sorted((ROOT / "iac/kubernetes").rglob("*.yaml"))
 for v in rollout_violations(k8s_docs):
     err("rollout", v)
 
+MON = ROOT / "iac/docker/kwsdisplay/monitoring"
+prom = yaml.safe_load((MON / "prometheus/prometheus.yml").read_text())
+dashboards = {f.name: f.read_text()
+              for f in sorted((MON / "grafana/provisioning/dashboards").glob("*.json"))}
+for v in selector_violations(dashboards, prom):
+    err("monitor", v)
+for v in icmp_violations(yaml.safe_load((ROOT / "inventory/hosts.yml").read_text()),
+                         yaml.safe_load((ROOT / "inventory/network.yml").read_text()), prom):
+    err("monitor", v)
+alert_rules = yaml.safe_load((MON / "grafana/provisioning/alerting/alert_rules.yml").read_text())
+for v in alert_rule_violations(alert_rules):
+    err("monitor", v)
+for v in disk_rule_violations(yaml.safe_load((ROOT / "inventory/hosts.yml").read_text()), alert_rules):
+    err("monitor", v)
+
 if errors:
     print("\n".join(errors))
     print(f"\npolicy: {len(errors)} violation(s)")
     sys.exit(1)
-print("OK: policy (stacks, restart, health, probes, mounts, rollout, backup)")
+print("OK: policy (stacks, restart, health, probes, mounts, rollout, monitoring, backup)")

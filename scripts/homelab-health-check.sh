@@ -4,8 +4,11 @@
 # burndev. Changes nothing anywhere (all checks are read-only).
 #
 #   homelab_check_success{check="..."}        1 ok, 0 failed
+#   homelab_check_exit_code{check="..."}      0 ok, 1 drift/failed, 2+ could
+#                                             not check (error, result unknown)
 #   homelab_check_duration_seconds{check="..."}
 #   homelab_containers_unhealthy{host="..."}  unhealthy containers per Docker host
+#   homelab_containers_check_ok{host="..."}   0 if that host could not be asked
 #   homelab_health_last_run_timestamp
 #
 # Runs from npburney's crontab on burndev (iac/backup/burndev-user.cron).
@@ -13,6 +16,8 @@
 # root, see docs/runbook.md). Logs per check go to $STATE/health/<check>.log.
 #
 # Usage: bash scripts/homelab-health-check.sh [check ...]   (default: all)
+# A run of only some checks prints results but does not publish metrics (it
+# would replace the full set with a partial one); PUBLISH=1 forces it.
 set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR" || exit 1
@@ -23,6 +28,7 @@ PROM_FILE="${PROM_FILE:-/var/lib/node-exporter/textfile_collector/homelab_health
 HA_BACKUP_DIR="${HA_BACKUP_DIR:-/mnt/syn/backups/services/homeassistant}"
 HA_MAX_AGE_H="${HA_MAX_AGE_H:-36}"
 LOGDIR="$STATE/health"
+ANSIBLE="${HEALTH_ANSIBLE:-.venv/bin/ansible}"   # relative to iac/ansible; tests override
 mkdir -p "$LOGDIR"
 export ANSIBLE_NOCOLOR=1 HOMELAB_INVENTORY_LIVE=1
 
@@ -31,8 +37,9 @@ CHECKS=("${@:-${ALL[@]}}")
 metrics=()
 
 check_stacks() {
+  # A failed play means some hosts were not checked: error, not drift.
   (cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml \
-      --check --diff -e stacks_serial=100%) > "$LOGDIR/stacks.out" 2>&1 || return 1
+      --check --diff -e stacks_serial=100%) > "$LOGDIR/stacks.out" 2>&1 || return 2
   # Any "changed" in check mode means live differs from the repo.
   ! grep -qE 'changed=[1-9]' "$LOGDIR/stacks.out"
 }
@@ -48,40 +55,73 @@ check_ha-backup() {
   echo "newest: $newest"
 }
 check_inventory() {
-  bash scripts/audit/collect.sh "$STATE/audit/raw" >/dev/null 2>&1
-  python3 scripts/audit/compare.py "$STATE/audit/raw" > "$STATE/audit/drift.md"
+  bash scripts/audit/collect.sh "$STATE/audit/raw" > "$LOGDIR/inventory.collect" 2>&1 \
+    || { echo "collect.sh failed, see $LOGDIR/inventory.collect"; return 2; }
+  python3 scripts/audit/compare.py "$STATE/audit/raw" > "$STATE/audit/drift.md"   # 0/1/2
 }
 
+# One line per Docker host: "host N" (unhealthy count) or "host -" (could not
+# ask it; before, such a host silently dropped out of the metrics).
 unhealthy_containers() {
-  (cd iac/ansible && timeout 600 .venv/bin/ansible stack_hosts -o -m ansible.builtin.shell \
+  (cd iac/ansible && timeout 600 "$ANSIBLE" stack_hosts -o -m ansible.builtin.shell \
       -a 'docker ps -q --filter health=unhealthy | wc -l') 2>/dev/null \
-    | sed -nE 's/^([^ |]+) \| CHANGED.*\(stdout\) *([0-9]+).*/\1 \2/p'
+    | sed -nE -e 's/^([^ |]+) \| CHANGED.*\(stdout\) *([0-9]+).*/\1 \2/p' \
+              -e 's/^([^ |]+) \| (UNREACHABLE|FAILED).*/\1 -/p'
 }
 
 for c in "${CHECKS[@]}"; do
   start=$(date +%s)
-  if "check_$c" > "$LOGDIR/$c.log" 2>&1; then ok=1; else ok=0; fi
+  rc=0; "check_$c" > "$LOGDIR/$c.log" 2>&1 || rc=$?
+  ok=$([ "$rc" -eq 0 ] && echo 1 || echo 0)
   dur=$(( $(date +%s) - start ))
-  echo "$(date -Is) $c ok=$ok ${dur}s"
-  metrics+=("homelab_check_success{check=\"$c\"} $ok" "homelab_check_duration_seconds{check=\"$c\"} $dur")
+  echo "$(date -Is) $c ok=$ok rc=$rc ${dur}s"
+  metrics+=("homelab_check_success{check=\"$c\"} $ok"
+            "homelab_check_exit_code{check=\"$c\"} $rc"
+            "homelab_check_duration_seconds{check=\"$c\"} $dur")
 done
 
 while read -r host n; do
-  metrics+=("homelab_containers_unhealthy{host=\"$host\"} $n")
+  if [ "$n" = - ]; then
+    echo "$(date -Is) containers: could not ask $host"
+    metrics+=("homelab_containers_check_ok{host=\"$host\"} 0")
+  else
+    metrics+=("homelab_containers_unhealthy{host=\"$host\"} $n"
+              "homelab_containers_check_ok{host=\"$host\"} 1")
+  fi
 done < <(unhealthy_containers)
+
+if [ "${CHECKS[*]}" != "${ALL[*]}" ] && [ "${PUBLISH:-0}" != 1 ]; then
+  echo "partial run (${CHECKS[*]}): metrics not published (PUBLISH=1 forces it)"
+  exit 0
+fi
 
 {
   echo "# HELP homelab_check_success Nightly homelab check result (1 ok, 0 failed)."
   echo "# TYPE homelab_check_success gauge"
+  echo "# HELP homelab_check_exit_code Check exit status (0 ok, 1 drift or failed, 2+ could not check)."
+  echo "# TYPE homelab_check_exit_code gauge"
+  echo "# HELP homelab_check_duration_seconds Check run time."
+  echo "# TYPE homelab_check_duration_seconds gauge"
   echo "# HELP homelab_containers_unhealthy Containers reporting unhealthy, per Docker host."
   echo "# TYPE homelab_containers_unhealthy gauge"
+  echo "# HELP homelab_containers_check_ok 1 if the host answered the unhealthy-container query."
+  echo "# TYPE homelab_containers_check_ok gauge"
+  echo "# HELP homelab_health_last_run_timestamp Unix time of the last full run."
+  echo "# TYPE homelab_health_last_run_timestamp gauge"
   printf '%s\n' "${metrics[@]}"
   echo "homelab_health_last_run_timestamp $(date +%s)"
 } > "$STATE/homelab_health.prom.tmp"
-# The textfile directory is root-owned; the file itself is ours. Overwrite in
-# place (cat) since we cannot rename into the directory.
-if [ -w "$PROM_FILE" ]; then
+# Atomic when we may create files in the textfile directory (rename within
+# it); otherwise, as installed today (root-owned directory, our own file),
+# overwrite in place: one small write, but a scrape can still catch it empty.
+dir="$(dirname "$PROM_FILE")"
+if [ -w "$dir" ]; then
+  cp "$STATE/homelab_health.prom.tmp" "$dir/.homelab_health.prom.$$" \
+    && chmod 644 "$dir/.homelab_health.prom.$$" \
+    && mv -f "$dir/.homelab_health.prom.$$" "$PROM_FILE"
+elif [ -w "$PROM_FILE" ]; then
   cat "$STATE/homelab_health.prom.tmp" > "$PROM_FILE"
 else
   echo "WARN: $PROM_FILE not writable; metrics left in $STATE/homelab_health.prom.tmp" >&2
+  exit 1
 fi

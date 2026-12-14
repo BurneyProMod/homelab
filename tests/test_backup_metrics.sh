@@ -35,3 +35,90 @@ test_extra_archives_do_not_inflate_completed() {
   assert_eq "$(val homelab_backup_completed_guests pve-a)" 1
   assert_eq "$(val homelab_backup_success pve-a)" 1
 }
+
+# ── states (ok / failed / stale / unknown) and publishing ────────────────────
+state() { # job -> the state whose series is 1
+  awk -v l="job=\"$1\"" 'index($0, "homelab_backup_state{") == 1 && index($0, l) && $2 == 1 {
+    match($0, /state="[a-z]+"/); print substr($0, RSTART + 7, RLENGTH - 8)}' "$SANDBOX/textfile/homelab_backup.prom"
+}
+jval() { awk -v m="$1{" -v l="job=\"$2\"" 'index($0, m) == 1 && index($0, l) {print $2}' "$SANDBOX/textfile/homelab_backup.prom"; }
+app_status() { # json
+  mkdir -p "$NAS_ROOT/backups/homelab"; echo "$1" > "$NAS_ROOT/backups/homelab/backup-status.json"
+}
+
+test_vzdump_ok_failed_stale_and_real_last_success() {
+  archive pve-a 201 2; archive pve-c 203 50
+  metrics
+  assert_eq "$RC" 0 "exit ($(cat "$SANDBOX/out.log"))"
+  assert_eq "$(state vzdump-pve-a)" ok
+  assert_eq "$(state vzdump-pve-b)" stale   # no dump dir at all
+  assert_eq "$(state vzdump-pve-c)" stale
+  # stale keeps the real time of the newest archive (was zeroed)
+  local want=$(( $(date +%s) - 50 * 3600 ))
+  [ "$(( $(jval homelab_backup_last_success_seconds vzdump-pve-c) - want ))" -le 5 ] || fail "last_success zeroed or wrong"
+  archive pve-b 999 1   # fresh run, but not the expected guest
+  metrics
+  assert_eq "$(state vzdump-pve-b)" failed
+}
+
+test_app_data_states_from_the_runner_status() {
+  local now; now=$(date +%s)
+  app_status "{\"last_attempt\": $now, \"last_success\": $((now - 90000)), \"success\": false}"
+  metrics
+  assert_eq "$(state app-data)" failed
+  assert_eq "$(jval homelab_backup_last_success_seconds app-data)" "$((now - 90000))"
+  app_status "{\"last_attempt\": $((now - 200000)), \"last_success\": $((now - 200000)), \"success\": true}"
+  metrics
+  assert_eq "$(state app-data)" stale
+  app_status "not json"
+  metrics
+  assert_eq "$RC" 0
+  assert_eq "$(state app-data)" unknown
+  assert_file_contains "$SANDBOX/out.log" "cannot parse"
+}
+
+test_unmounted_nas_is_unknown_not_failed() {
+  export NAS_ROOT="$SANDBOX/not-mounted"; mkdir -p "$NAS_ROOT"
+  metrics
+  assert_eq "$RC" 0
+  for j in app-data vzdump-pve-a burndev-config homeassistant; do
+    assert_eq "$(state "$j")" unknown "$j"
+  done
+  assert_eq "$(awk '/^homelab_backup_collector_success/ {print $2}' "$SANDBOX/textfile/homelab_backup.prom")" 0
+  assert_file_lacks "$SANDBOX/textfile/homelab_backup.prom" "homelab_backup_storage_total_bytes{"
+}
+
+test_every_job_has_one_state_and_matches_the_missing_rule() {
+  metrics
+  local rules="$REPO_DIR/iac/docker/kwsdisplay/monitoring/grafana/provisioning/alerting/alert_rules.yml"
+  # one state per job
+  local multi; multi=$(awk 'index($0, "homelab_backup_state{") == 1 && $2 == 1 {match($0, /job="[^"]+"/); print substr($0, RSTART, RLENGTH)}' \
+    "$SANDBOX/textfile/homelab_backup.prom" | sort | uniq -d)
+  assert_eq "$multi" ""
+  # jobs emitted (fixture nodes pve-a/b/c) vs the rule's absent() list (live nodes)
+  local emitted wanted
+  emitted=$(grep -oE '^homelab_backup_state\{[^}]*job="[^"]+"' "$SANDBOX/textfile/homelab_backup.prom" \
+    | grep -oE 'job="[^"]+"' | cut -d'"' -f2 | sed 's/^vzdump-.*/vzdump-NODE/' | sort -u)
+  wanted=$(python3 - "$rules" "$REPO_DIR/inventory/hosts.yml" <<'PY'
+import re, sys, yaml
+r = yaml.safe_load(open(sys.argv[1]))
+nodes = yaml.safe_load(open(sys.argv[2]))["proxmox_cluster"]["nodes"]
+rule = next(x for g in r["groups"] for x in g["rules"] if x["uid"] == "backup-missing")
+jobs = set(re.findall(r'exported_job="([^"]+)"', rule["data"][0]["model"]["expr"]))
+vz = {j for j in jobs if j.startswith("vzdump-")}
+assert vz == {f"vzdump-{n}" for n in nodes}, (vz, nodes)
+print("\n".join(sorted((jobs - vz) | {"vzdump-NODE"})))
+PY
+)
+  assert_eq "$emitted" "$wanted"
+}
+
+test_publish_replaces_the_file_atomically() {
+  mkdir -p "$SANDBOX/textfile"; echo "old" > "$SANDBOX/textfile/homelab_backup.prom"
+  local before; before=$(stat -c %i "$SANDBOX/textfile/homelab_backup.prom")
+  metrics
+  assert_eq "$RC" 0
+  [ "$(stat -c %i "$SANDBOX/textfile/homelab_backup.prom")" != "$before" ] || fail "rewritten in place, not renamed"
+  assert_eq "$(stat -c %a "$SANDBOX/textfile/homelab_backup.prom")" 644
+  assert_eq "$(find "$SANDBOX/textfile" -name '.homelab_backup*' | wc -l)" 0
+}
