@@ -5,6 +5,7 @@ last_audit: "2026-10-10"
 
 # Service inventory: what runs where, its state, and how important its data is.
 # Removed 2026-12-12 (no container or unit found live): Scanopy (CT 115),
+# RackPeek (LXC 112, removed 2026-12-13 with its Caddy route),
 # Uptime-Kuma (kwsdisplay), llama-server (burndev user unit). See git history.
 # Data class:
 #   irreplaceable  - cannot be recreated (photos, scanned docs, secrets, notes)
@@ -120,17 +121,6 @@ services:
     data_class: irreplaceable
     importance: high
     backup_status: covered by app-data backup
-    verified: "2026-10-22"
-
-  - name: RackPeek
-    host: lxc-112
-    node: pve-exu
-    runtime: Docker
-    endpoint: 192.168.1.62:3001
-    state: running
-    data_class: replaceable
-    importance: low
-    backup_status: none
     verified: "2026-10-22"
 
   - name: tasks.md
@@ -571,7 +561,6 @@ service_groups:
     members:
       - Vikunja
       - Actual Budget
-      - RackPeek
       - tasks.md
       - Karakeep
       - Paperless-ngx

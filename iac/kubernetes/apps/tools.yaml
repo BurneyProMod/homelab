@@ -332,55 +332,6 @@ spec:
   type: NodePort
 ---
 apiVersion: v1
-data:
-  config.php: '<?php
-
-    defined(''ENABLE_URL_REWRITE'') or define(''ENABLE_URL_REWRITE'', true);
-
-    defined(''LOG_DRIVER'') or define(''LOG_DRIVER'', ''system'');
-
-    define(''LDAP_AUTH'', true);
-
-    define(''LDAP_SERVER'', ''192.168.1.60'');
-
-    define(''LDAP_PORT'', 3890);
-
-    define(''LDAP_BIND_TYPE'', ''proxy'');
-
-    define(''LDAP_USERNAME'', ''uid=svc_authentik,ou=people,dc=burndev,dc=lan'');
-
-    define(''LDAP_PASSWORD'', getenv(''KANBOARD_LDAP_PASSWORD''));
-
-    define(''LDAP_USER_BASE_DN'', ''ou=people,dc=burndev,dc=lan'');
-
-    define(''LDAP_USER_FILTER'', ''(&(objectClass=inetOrgPerson)(uid=%s))'');
-
-    define(''LDAP_USER_ATTRIBUTE_USERNAME'', ''uid'');
-
-    define(''LDAP_USER_ATTRIBUTE_FULLNAME'', ''cn'');
-
-    define(''LDAP_USER_ATTRIBUTE_EMAIL'', ''mail'');
-
-    define(''LDAP_GROUP_ADMIN_DN'', ''cn=admins,ou=groups,dc=burndev,dc=lan'');
-
-    define(''LDAP_GROUP_USER_FILTER'', ''(&(objectClass=groupOfUniqueNames)(member=uid=%s,ou=people,dc=burndev,dc=lan))'');
-
-    '
-kind: ConfigMap
-metadata:
-  name: kanboard-config
-  namespace: tools
----
-apiVersion: v1
-data:
-  nginx.conf: "user nginx;\nworker_processes 1;\npid /var/run/nginx.pid;\nevents { worker_connections 1024; }\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n    sendfile      on;\n    tcp_nopush    on;\n    keepalive_timeout 65;\n    server_tokens off;\n    access_log    off;\n    error_log     /dev/stderr;\n    server {\n        listen       80;\n        server_name  localhost;\n        index        index.php;\n        root         /var/www/app;\n        client_max_body_size 32M;\n        location / {\n            try_files $uri $uri/ /index.php$is_args$args;\n        }\n        location ~ \\.php$ {\n            try_files $uri =404;\n            fastcgi_split_path_info ^(.+\\.php)(/.+)$;\n            fastcgi_pass unix:/var/run/php-fpm.sock;\n            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n            fastcgi_index index.php;\n            include /etc/nginx/fastcgi_params;\n            fastcgi_param SERVER_NAME\
-    \ $host;\n        }\n        location ~ /data { return 404; }\n        location ~* ^.+\\.(log|sqlite)$ { return 404; }\n        location ~ /\\.ht { return 404; }\n    }\n    gzip on;\n    gzip_comp_level 3;\n    gzip_vary on;\n    gzip_types text/javascript application/javascript application/json text/xml application/xml application/rss+xml text/css text/plain;\n}\n"
-kind: ConfigMap
-metadata:
-  name: kanboard-nginx
-  namespace: tools
----
-apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: code-server-data
