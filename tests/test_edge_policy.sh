@@ -91,11 +91,20 @@ test_drift_between_caddy_and_inventory_is_reported() {
 }
 
 test_old_network_inventory_fails_new_one_passes() {
-  git -C "$REPO_DIR" show 0eb03de:inventory/network.yml > "$SANDBOX/net.yml"
+  # The pre-2026-12-13 file listed 9 of 34 sites under an unchecked `auth:`
+  # key: a site without app_auth, and Caddy sites missing entirely.
+  python3 - "$REPO_DIR/inventory/network.yml" "$SANDBOX/net.yml" <<'PY'
+import sys, yaml
+n = yaml.safe_load(open(sys.argv[1]))
+hosts = n["public_hosts"]
+for h in hosts:
+    if h.get("host") == "grafana.burney.network":
+        h.pop("app_auth", None)
+n["public_hosts"] = [h for h in hosts if h.get("host") != "qbit.burney.network"]
+yaml.safe_dump(n, open(sys.argv[2], "w"), sort_keys=False)
+PY
   cp "$REPO_DIR/config/caddy/Caddyfile" "$SANDBOX/Caddyfile"
   edge
-  # The old file listed 9 of 34 sites under an unchecked `auth:` key (it
-  # claimed forward auth for grafana, files, jellyfin, ... which Caddy never did).
   assert_file_contains "$SANDBOX/p.log" "grafana.burney.network: no app_auth recorded"
   assert_file_contains "$SANDBOX/p.log" "qbit.burney.network: served by Caddy but missing"
   cp "$REPO_DIR/inventory/network.yml" "$SANDBOX/net.yml"
@@ -135,7 +144,10 @@ EOF
 }
 
 test_old_paperless_compose_fails_new_one_passes() {
-  git -C "$REPO_DIR" show 0eb03de:iac/docker/paperless/paperless/compose.yaml > "$SANDBOX/old.yaml"
+  # Before 2026-12-13 the database password was written into the file.
+  sed 's|POSTGRES_PASSWORD: \${PAPERLESS_DBPASSWORD:?[^}]*}|POSTGRES_PASSWORD: some-literal|' \
+    "$REPO_DIR/iac/docker/paperless/paperless/compose.yaml" > "$SANDBOX/old.yaml"
+  assert_file_contains "$SANDBOX/old.yaml" "POSTGRES_PASSWORD: some-literal"
   creds "$SANDBOX/old.yaml"
   assert_file_contains "$SANDBOX/p.log" "db: POSTGRES_PASSWORD is a literal"
   creds "$REPO_DIR/iac/docker/paperless/paperless/compose.yaml"
@@ -169,8 +181,14 @@ EOF2
 }
 
 test_old_autoheal_fails_new_one_passes() {
+  # Before 2026-12-13 autoheal mounted the Docker socket itself.
   for f in _shared/autoheal kwsdisplay/autoheal; do
-    git -C "$REPO_DIR" show 0eb03de:iac/docker/$f/compose.yaml > "$SANDBOX/old.yaml"
+    python3 - "$REPO_DIR/iac/docker/$f/compose.yaml" "$SANDBOX/old.yaml" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+d["services"]["autoheal"]["volumes"] = ["/var/run/docker.sock:/var/run/docker.sock"]
+yaml.safe_dump(d, open(sys.argv[2], "w"), sort_keys=False)
+PY
     sock "$SANDBOX/old.yaml"
     assert_file_contains "$SANDBOX/p.log" "autoheal: mounts"
     sock "$REPO_DIR/iac/docker/$f/compose.yaml"

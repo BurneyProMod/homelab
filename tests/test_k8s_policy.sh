@@ -109,3 +109,24 @@ test_api_group_is_part_of_the_identity() {
     untracked_of "$SANDBOX/k"
   assert_eq "$(cat "$SANDBOX/p.log")" "Ingress tools/web"
 }
+
+test_manifest_shape_is_checked_offline() {
+  python3 - > "$SANDBOX/p.log" 2>&1 <<EOF2
+import sys
+sys.path.insert(0, '$REPO_DIR/scripts')
+from k8s_policy import manifest_violations, tracked_docs
+from pathlib import Path
+print('\n'.join(manifest_violations([
+    ['a', 'list'],
+    {'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {}},
+    {'kind': 'Service', 'metadata': {'name': 's'}},
+    {'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': 'ok'}},
+])))
+print('repo:', manifest_violations(tracked_docs(Path('$REPO_DIR/iac/kubernetes'))))
+EOF2
+  assert_file_contains "$SANDBOX/p.log" "document 0: not a mapping"
+  assert_file_contains "$SANDBOX/p.log" "ConfigMap 1: missing metadata.name"
+  assert_file_contains "$SANDBOX/p.log" "Service s: missing apiVersion"
+  assert_file_lacks "$SANDBOX/p.log" "Namespace ok"
+  assert_file_contains "$SANDBOX/p.log" "repo: []"
+}

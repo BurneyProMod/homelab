@@ -96,8 +96,9 @@ test_icmp_flags_missing_retired_and_unexplained_exemptions() {
 
 test_old_overview_dashboard_fails_new_one_passes() {
   local m=iac/docker/kwsdisplay/monitoring
-  git -C "$REPO_DIR" show 95e2282:$m/prometheus/prometheus.yml > "$SANDBOX/prom.yml"
-  git -C "$REPO_DIR" show 95e2282:$m/grafana/provisioning/dashboards/homelab-overview.json > "$SANDBOX/d.json"
+  # The old overview dashboard queried a blackbox target that was never scraped.
+  cp "$REPO_DIR/$m/prometheus/prometheus.yml" "$SANDBOX/prom.yml"
+  printf '%s' '{"panels": [{"title": "Jellyfin", "targets": [{"expr": "probe_success{instance=\"http://jellyfin.lan\"}"}]}]}' > "$SANDBOX/d.json"
   run_policy sel
   assert_file_contains "$SANDBOX/p.log" 'instance="http://jellyfin.lan" is not a target'
   cp "$REPO_DIR/$m/prometheus/prometheus.yml" "$SANDBOX/prom.yml"
@@ -130,9 +131,16 @@ test_rule_shape_instant_query_and_series_condition() {
   python3 - > "$SANDBOX/p.log" 2>&1 <<EOF2 || RC=$?
 import subprocess, sys, yaml; sys.path.insert(0, '$REPO_DIR/scripts')
 from monitoring_policy import rule_shape_violations
-old = yaml.safe_load(subprocess.run(["git", "-C", "$REPO_DIR", "show",
-    "2bb5cf2:iac/docker/kwsdisplay/monitoring/grafana/provisioning/alerting/alert_rules.yml"],
-    capture_output=True, text=True, check=True).stdout)
+old = yaml.safe_load(open("$REPO_DIR/iac/docker/kwsdisplay/monitoring/grafana/provisioning/alerting/alert_rules.yml"))
+# The shape every rule had before 2026-12-14: range query, threshold gt 0.
+for g in old["groups"]:
+    for r in g["rules"]:
+        for q in r["data"]:
+            if q["refId"] == "A":
+                q["model"].pop("instant", None); q["model"].pop("range", None)
+            else:
+                q["model"] = {"refId": "B", "type": "threshold", "expression": "A",
+                              "conditions": [{"evaluator": {"type": "gt", "params": [0]}}]}
 print("\n".join(rule_shape_violations(old)))
 print("CURRENT", rule_shape_violations(yaml.safe_load(open(
     "$REPO_DIR/iac/docker/kwsdisplay/monitoring/grafana/provisioning/alerting/alert_rules.yml"))))

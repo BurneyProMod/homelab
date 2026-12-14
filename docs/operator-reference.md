@@ -15,15 +15,18 @@ tree and the only host with the secrets.
 
 ## Required tools
 
-Versions are what burndev runs (2026-12-14). `make validate` needs all of the
-first group; nothing in it contacts a host.
+Versions are what burndev runs (2026-12-14). `make validate` needs the first
+three rows; nothing in it contacts a host. `make validate-container` needs only
+Docker: it builds `tests/Dockerfile`, which pins all of them (plus kubectl and
+promtool), and runs `make validate rules-test` there with no network.
+`tests/run.sh` exits 2 if a tool it needs is missing.
 
 | Tool | Used by | Install |
 |------|---------|---------|
 | python3 ≥ 3.11 + PyYAML (3.13.5, 6.0.2) | every `*.py`, `lib-config.sh` (no PyYAML: every getter fails with "PyYAML is required") | `apt install python3-yaml` |
 | Docker CLI + compose plugin (29.10, v5.8) | `check-policy.py` stacks rule (`docker compose config`; missing: exit 2), `make rules-test` (promtool image) | Docker's apt repo |
 | ansible-core, ansible-lint, yamllint, shellcheck (2.19, 26.11, 1.38, 0.11) | `make lint`, every playbook | `make ansible-deps` (pinned in `iac/ansible/requirements.txt` / `.yml`, into `iac/ansible/.venv`) |
-| kubectl (1.36) with the pinned k3s context | `check-k8s-drift.sh`, `deploy-k8s.sh`, `make audit` | `scripts/lib-context.sh` refuses any other context |
+| kubectl (1.36) with the pinned k3s context | `check-k8s-drift.sh`, `deploy-k8s.sh`, `make audit`, `make k8s-validate-live` | `scripts/lib-context.sh` refuses any other context |
 | SSH keys: `~/.ssh/id_ed25519_npburney_burndev` (Ansible, hosts), root on the Proxmox nodes | deploys, drift checks, `make audit` | see `iac/ansible/inventory/group_vars/all.yml` |
 | Secrets: `~/.secrets/docker-*.env`, `docker-*.tmpl.env`, `docker-caddy.env`, `secrets/homelab.env` | stack, Caddy and runner deploys | never committed; names in each stack's `.env.example` / `tmpl.env.example` |
 
@@ -54,6 +57,8 @@ check form first and read its diff.
 | Command | Reads | Changes | Check form |
 |---------|-------|---------|------------|
 | `make validate` | the repo | nothing | — |
+| `make validate-container` | the repo (mounted read-only) | builds the `homelab-test:local` image | — |
+| `make k8s-validate-live` | `iac/kubernetes`, the k3s API (discovery only) | nothing (`--dry-run=client`) | — |
 | `make render` | `inventory/hosts.yml`, `inventory/backup.yml` | writes `config/hosts.yaml` | `make render-check` |
 | `make audit` | every host over SSH, the k3s API (read-only) | writes `audit/<date>/raw/`, `audit/latest-drift.md` (gitignored) | — |
 | `make stacks-check` | every stack host | nothing (Ansible `--check --diff`) | — |

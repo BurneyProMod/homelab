@@ -3,8 +3,7 @@
 
 G=$((1024 ** 3))
 staging() { # free_bytes lxcs_json
-  printf '[defaults]\ninventory = localhost,\ncollections_path = %s\n' \
-    "$REPO_DIR/iac/ansible/collections" > "$SANDBOX/ansible.cfg"
+  local_ansible_cfg
   printf '{"vzdump_free_bytes": %s, "vzdump_lxcs": %s}\n' "$1" "$2" > "$SANDBOX/vars.json"
   RC=0
   ANSIBLE_CONFIG="$SANDBOX/ansible.cfg" ANSIBLE_LOCAL_TEMP="$SANDBOX/ansible-tmp" \

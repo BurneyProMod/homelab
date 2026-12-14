@@ -61,6 +61,22 @@ def untracked(live_items: list[dict], docs: list[dict],
     return out
 
 
+def manifest_violations(docs: list) -> list[str]:
+    """Documents kubectl would reject before contacting the cluster: not a
+    mapping, or missing apiVersion, kind or metadata.name."""
+    out = []
+    for i, d in enumerate(docs):
+        if not isinstance(d, dict):
+            out.append(f"document {i}: not a mapping")
+            continue
+        name = (d.get("metadata") or {}).get("name")
+        missing = [k for k, v in (("apiVersion", d.get("apiVersion")), ("kind", d.get("kind")),
+                                  ("metadata.name", name)) if not v]
+        if missing:
+            out.append(f"{d.get('kind') or 'document'} {name or i}: missing {', '.join(missing)}")
+    return out
+
+
 def rollout_violations(docs: list[dict]) -> list[str]:
     rwo = set()
     for d in docs:

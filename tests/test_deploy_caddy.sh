@@ -93,6 +93,8 @@ test_validation_failure_on_second_node_stops_the_first_too() {
   touch "$SANDBOX/fail-validate-103"
   deploy --apply
   assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/d.log" "candidate Caddyfile does not validate"
+  assert_file_contains "$SANDBOX/d.log" "Validation failed; no live file was changed."
   ! is_new 101 || fail "101 was changed although 103 failed validation"
 }
 
@@ -178,6 +180,7 @@ test_unreachable_node_blocks_apply() {
   touch "$SANDBOX/lxc-down-103"
   deploy --apply
   assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/d.log" "could not stage on LXC 103"
   ! is_new 101 || fail "101 changed although 103 could not be staged"
 }
 

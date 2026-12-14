@@ -40,8 +40,7 @@ YML
   rm -f "$SANDBOX/bin/docker"
   cp "$REPO_DIR/tests/fixtures/fake-docker.py" "$SANDBOX/bin/docker"
   chmod +x "$SANDBOX/bin/docker"
-  printf '[defaults]\ninventory = localhost,\nroles_path = %s\nlocalhost_warning = False\n' \
-    "$REPO_DIR/iac/ansible/roles" > "$SANDBOX/ansible.cfg"
+  local_ansible_cfg
 }
 play() {
   RC=0
@@ -169,6 +168,7 @@ test_rollback_removes_files_the_failed_deploy_added() {
   echo "BADNEW" > "$(REPO)/conf/nested/extra.conf"
   play
   assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/play.log" "previous files restored and the stack brought back up (ok)"
   [ ! -e "$(LIVE)/conf/nested/extra.conf" ] || fail "new file left after rollback"
 }
 

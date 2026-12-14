@@ -94,10 +94,12 @@ test_restore_waits_for_a_running_backup() {
   exec 8>"$BACKUP_STATE_DIR/backup-app-data.lock"; flock -n 8
   restore restore latest guest:app1 /srv/app1 --apply
   assert_eq "$RC" 75
+  assert_file_contains "$SANDBOX/rout.log" "a backup run is in progress"
 }
 
 test_unknown_target_is_a_usage_error() {
   backup_once
   restore restore latest guest:nope /srv/x
   assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/rout.log" "guest:nope is not in recovery point"
 }

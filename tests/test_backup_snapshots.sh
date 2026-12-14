@@ -50,6 +50,7 @@ test_failed_target_is_carried_from_the_previous_point() {
   echo /srv/app1/ > "$SANDBOX/rsync-fail"
   run_backup; b="$(newest)"
   assert_eq "$RC" 1 "exit code"
+  assert_file_contains "$SANDBOX/out.log" "rsync failed for /srv/app1"
   # The mirror holds the partial v2; the recovery point keeps the good v1.
   assert_eq "$(cat "$NAS_ROOT/backups/homelab/current/native/app1/srv_app1/data.txt")" v2 "mirror"
   assert_eq "$(cat "$(SNAPS)/$b/native/app1/srv_app1/data.txt")" v1 "recovery point"

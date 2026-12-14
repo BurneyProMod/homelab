@@ -88,6 +88,7 @@ test_killed_run_restores_workloads() {
   echo rancher/k3s/storage > "$SANDBOX/kill-on-rsync"
   run_backup
   assert_eq "$RC" 130 "exit code"
+  assert_file_contains "$SANDBOX/out.log" "run ended with k3s workloads scaled down; restoring"
   assert_eq "$(k3s_replicas web)" 2
   assert_eq "$(k3s_replicas db)" 1
   [ ! -e "$BACKUP_STATE_DIR/k3s-replicas.tsv" ] || fail "state file left behind"
