@@ -84,14 +84,14 @@ def emit_backup(d):
 
 def emit_guests_backup(d):
     # one line per guest with backup fields:
-    # blabel ip btype bjump sources
+    # blabel ip btype bjump pause sources (pause: comma-joined sources, or -)
     for g in d.get("guests", []):
         if not g.get("enabled", True):
             continue
         blabel = g.get("blabel", g.get("name", ""))
         if not blabel:
             continue
-        print(f"{blabel} {g.get('ip','')} {g.get('btype','')} {g.get('bjump','-')} {g.get('sources','')}")
+        print(f"{blabel} {g.get('ip','')} {g.get('btype','')} {g.get('bjump','-')} {g.get('bpause') or '-'} {g.get('sources','')}")
 
 def emit_pg_targets(d):
     for t in d.get("pg_targets", []):
@@ -211,7 +211,7 @@ cfg_backup() { _cfg_py backup; }
 # backup runner compares what it parsed with cfg_backup_targets.
 
 # cfg_guests_backup: enabled guests with backup fields, one per line:
-#   blabel ip btype bjump sources
+#   blabel ip btype bjump pause sources   (pause: comma-joined, or "-")
 cfg_guests_backup() { _cfg_py guests-backup || _cfg_die "cannot read guests (exit $?)"; }
 
 # cfg_guests_strict: like cfg_guests, without the grep fallback

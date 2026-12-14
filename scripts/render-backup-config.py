@@ -85,13 +85,22 @@ def render() -> str:
                 sys.exit(f"guest {g['id']} has backup fields but a DHCP address")
             if b:
                 labels[b["label"]] = ip
-            guests.append({
+            row_ = {
                 "vmid": g["id"], "node": g["node"], "name": g["name"], "ip": ip,
                 "type": typ, "enabled": "true" if g["state"] == "running" else "false",
                 "role": g.get("role", ""), "stack": " ".join(g.get("stacks", [])),
                 "blabel": b.get("label", ""), "btype": b.get("type", ""),
                 "bjump": b.get("jump", "-"), "sources": " ".join(b.get("sources", [])),
-            })
+            }
+            # pause: sources whose stack is frozen (docker compose pause), not
+            # stopped, for the copy: a restart would lose in-memory state
+            # (OpenBao reseals on every start).
+            pause = b.get("pause") or []
+            if pause:
+                if b.get("type") != "docker" or not set(pause) <= set(b.get("sources", [])):
+                    sys.exit(f"guest {g['id']}: backup.pause must list docker sources of the same guest")
+                row_["bpause"] = ",".join(pause)
+            guests.append(row_)
     guests.sort(key=lambda r: r["vmid"])
 
     standalone = []

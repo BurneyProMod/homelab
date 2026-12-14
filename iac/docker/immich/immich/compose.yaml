@@ -34,7 +34,7 @@ services:
       - homepage.group=Media
       - homepage.name=Immich
       - homepage.icon=immich.png
-      - homepage.href=https://immich.pve.lan
+      - homepage.href=https://immich.burney.network
       - homepage.description=Photo and video backup
       - homepage.showStats=true
 

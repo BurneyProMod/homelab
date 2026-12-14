@@ -193,47 +193,219 @@ k3s_nodeports:
 k3s_nodeports_verified: "2026-10-22"
 
 public_hosts:
+  # One entry per site in config/caddy/Caddyfile (scripts/edge_policy.py keeps
+  # them in step: make validate fails on a missing site, upstream or edge_auth).
+  #   edge_auth  what Caddy enforces: forward-auth (Authentik outpost), basic
+  #   app_auth   what the application itself asks for, observed with an
+  #              unauthenticated request: native, oidc, anonymous-read, none;
+  #              unknown where forward auth stops the request first
+  #   access     every site is gated to LAN 192.168.1.0/24 + WireGuard
+  #              10.8.0.0/24 unless it says access: public
+  # app_auth "none" behind edge_auth [] means anyone on the LAN or VPN gets in.
   - host: auth.burney.network
-    backend: lxc-118:9000
-    auth: none (it is the auth provider)
-    verified: "2026-10-22"
+    upstream: "192.168.1.66:9000"
+    edge_auth: []
+    app_auth: [native]
+    note: "Authentik itself"
+    verified: "2026-12-13"
+
+  - host: kanboard.burney.network
+    upstream: "192.168.1.71:30083"
+    edge_auth: []
+    app_auth: [native]
+    note: "login page; the LDAP config.php and nginx ConfigMaps in tools.yaml are not mounted (local accounts)"
+    verified: "2026-12-13"
+
+  - host: karakeep.burney.network
+    upstream: "192.168.1.63:3000"
+    edge_auth: []
+    app_auth: [native, oidc]
+    note: "sign-in page offers password and OAuth"
+    verified: "2026-12-13"
+
+  - host: trilium.burney.network
+    upstream: "192.168.1.70:30081"
+    edge_auth: [forward-auth]
+    app_auth: [unknown]
+    verified: "2026-12-13"
+
+  - host: vikunja.burney.network
+    upstream: "192.168.1.62:3456"
+    edge_auth: []
+    app_auth: [native]
+    note: "API returns 401 without a token"
+    verified: "2026-12-13"
+
+  - host: actual.burney.network
+    upstream: "192.168.1.62:5006"
+    edge_auth: []
+    app_auth: [oidc]
+    note: "needs-bootstrap reports loginMethod openid"
+    verified: "2026-12-13"
+
+  - host: tasks.burney.network
+    upstream: "192.168.1.62:8080"
+    edge_auth: []
+    app_auth: [none]
+    note: "API answers without credentials; only the edge LAN gate protects it"
+    verified: "2026-12-13"
+
+  - host: immich.burney.network
+    upstream: "192.168.1.61:2283"
+    edge_auth: []
+    app_auth: [native]
+    note: "API returns 401 without a token"
+    verified: "2026-12-13"
+
+  - host: lldap.burney.network
+    upstream: "192.168.1.60:17170"
+    edge_auth: []
+    app_auth: [native]
+    verified: "2026-12-13"
+
+  - host: homarr.burney.network
+    upstream: "192.168.1.72:30085"
+    edge_auth: []
+    app_auth: [native]
+    note: "board page served without login; login link present"
+    verified: "2026-12-13"
 
   - host: home.burney.network
-    backend: k3s-gpu:30085
-    auth: forward-auth
-    verified: "2026-10-22"
+    upstream: "192.168.1.72:30085"
+    edge_auth: []
+    app_auth: [native]
+    note: "same Homarr as homarr.burney.network"
+    verified: "2026-12-13"
 
   - host: paperless.burney.network
-    backend: lxc-119:8000
-    auth: forward-auth
-    verified: "2026-10-22"
-
-  - host: scrutiny.burney.network
-    backend: lxc-124:8080
-    auth: forward-auth
-    verified: "2026-10-22"
+    upstream: "192.168.1.67:8000"
+    edge_auth: []
+    app_auth: [native]
+    note: "redirects to /accounts/login/"
+    verified: "2026-12-13"
 
   - host: stash.burney.network
-    backend: lxc-123:9999
-    auth: forward-auth
-    verified: "2026-10-22"
+    upstream: "192.168.1.68:9999"
+    edge_auth: []
+    app_auth: [native]
+    note: "redirects to /login"
+    verified: "2026-12-13"
 
-  - host: files.burney.network
-    backend: lxc-114:8085
-    auth: forward-auth
-    verified: "2026-10-22"
+  - host: homebox.burney.network
+    upstream: "192.168.1.70:30086"
+    edge_auth: []
+    app_auth: [native]
+    note: "API returns 401 without a token"
+    verified: "2026-12-13"
 
-  - host: grafana.burney.network
-    backend: kwsdisplay:3000
-    auth: forward-auth
-    verified: "2026-10-22"
+  - host: manyfold.burney.network
+    upstream: "192.168.1.71:30087"
+    edge_auth: []
+    app_auth: [native]
+    note: "redirects to /users/sign_in"
+    verified: "2026-12-13"
+
+  - host: changedetection.burney.network
+    upstream: "192.168.1.72:30088"
+    edge_auth: []
+    app_auth: [none]
+    note: "watch list served without login (API needs a key)"
+    verified: "2026-12-13"
 
   - host: homelable.burney.network
-    backend: lxc-104:3000
-    auth: none
-    verified: "2026-10-22"
+    upstream: "192.168.1.121:3000"
+    edge_auth: []
+    app_auth: [none]
+    note: "UI served without login; backend is a DHCP address (not reserved)"
+    verified: "2026-12-13"
+
+  - host: scrutiny.burney.network
+    upstream: "192.168.1.69:8080"
+    edge_auth: [forward-auth]
+    app_auth: [none]
+    note: "Scrutiny has no login of its own; forward auth is the only gate"
+    verified: "2026-12-13"
+
+  - host: files.burney.network
+    upstream: "192.168.1.64:8085"
+    edge_auth: []
+    app_auth: [native]
+    note: "API returns 401 without a token"
+    verified: "2026-12-13"
+
+  - host: grafana.burney.network
+    upstream: "192.168.1.168:3000"
+    edge_auth: []
+    app_auth: [oidc, anonymous-read]
+    note: "anonymous Viewer: dashboards readable without login; OAuth redirect_uri is http://kwsdisplay.lan:3000 (no root_url)"
+    verified: "2026-12-13"
+
+  - host: code.burney.network
+    upstream: "192.168.1.72:30082"
+    edge_auth: [forward-auth]
+    app_auth: [unknown]
+    verified: "2026-12-13"
+
+  - host: omni.burney.network
+    upstream: "192.168.1.71:30084"
+    edge_auth: [forward-auth]
+    app_auth: [unknown]
+    verified: "2026-12-13"
+
+  - host: openbao.burney.network
+    upstream: "192.168.1.60:8200"
+    edge_auth: []
+    app_auth: [native]
+    note: "token/OIDC login; sealed after every nightly app-data backup since 2026-10-23"
+    verified: "2026-12-13"
+
+  - host: sonarr.burney.network
+    upstream: "192.168.1.50:8989"
+    edge_auth: [forward-auth]
+    app_auth: [unknown]
+    verified: "2026-12-13"
+
+  - host: radarr.burney.network
+    upstream: "192.168.1.50:7878"
+    edge_auth: [forward-auth]
+    app_auth: [unknown]
+    verified: "2026-12-13"
+
+  - host: lidarr.burney.network
+    upstream: "192.168.1.50:8686"
+    edge_auth: [forward-auth]
+    app_auth: [unknown]
+    verified: "2026-12-13"
+
+  - host: prowlarr.burney.network
+    upstream: "192.168.1.50:9696"
+    edge_auth: [forward-auth]
+    app_auth: [unknown]
+    verified: "2026-12-13"
 
   - host: jellyfin.burney.network
-    backend: burndev:8096
-    auth: forward-auth
-    verified: "2026-10-22"
+    upstream: "192.168.1.50:8096"
+    edge_auth: []
+    app_auth: [native]
+    verified: "2026-12-13"
+
+  - host: qbit.burney.network
+    upstream: "192.168.1.50:8889"
+    edge_auth: []
+    app_auth: [none]
+    note: "WebUI API answers without login (subnet auth bypass); only the edge LAN gate protects it"
+    verified: "2026-12-13"
+
+  - host: pi.burney.network
+    upstream: "10.31.0.2:43121"
+    edge_auth: [forward-auth, basic]
+    app_auth: [unknown]
+    note: "Caddy basic auth on top of forward auth"
+    verified: "2026-12-13"
+
+  - host: pve.burney.network
+    upstream: "https://192.168.1.30:8006"
+    edge_auth: []
+    app_auth: [native]
+    note: "Proxmox login"
+    verified: "2026-12-13"

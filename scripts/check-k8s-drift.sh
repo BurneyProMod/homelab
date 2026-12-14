@@ -67,7 +67,6 @@ check_secret default homarr-secret AUTH_OIDC_CLIENT_SECRET SECRET_ENCRYPTION_KEY
 check_secret default homebox-secret HBOX_AUTH_API_KEY_PEPPER
 check_secret default manyfold-secret SECRET_KEY_BASE
 check_secret tools code-server-secret PASSWORD SUDO_PASSWORD
-check_secret tools kanboard-secret KANBOARD_LDAP_PASSWORD
 
 if [ "$ERROR" -eq 1 ]; then
   echo "Check incomplete: see ERROR lines (exit 2, drift unknown)."
