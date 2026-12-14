@@ -7,25 +7,15 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
-# The runner LXC and its Proxmox node: backup.runner (a guest name) in
-# config/hosts.yaml, resolved through the guest list.
-# shellcheck source=scripts/lib-config.sh
-source "$REPO_DIR/scripts/lib-config.sh"
-RUNNER_NAME="$(cfg_backup | awk '{print $1}')" || exit 2
-read -r LXC_ID PVE_HOST _ <<< "$(cfg_guest_named "$RUNNER_NAME")" || exit 2
-[ -n "${LXC_ID:-}" ] && [ -n "${PVE_HOST:-}" ] || { echo "cannot resolve backup runner '$RUNNER_NAME'" >&2; exit 2; }
+# The runner LXC, its Proxmox node and the cron schedule: backup.runner and
+# backup.schedule in inventory/backup.yml, through the planner.
+runner="$(python3 "$REPO_DIR/scripts/backup_plan.py" runner)" || exit 2
+IFS=$'\t' read -r LXC_ID PVE_HOST _ SCHEDULE <<< "$runner"
+[ -n "${LXC_ID:-}" ] && [ -n "${PVE_HOST:-}" ] || { echo "cannot resolve the backup runner" >&2; exit 2; }
 TARGET_DIR="/opt/homelab/current"   # the release cron runs (deploy-backup-runner.sh)
 DRIFT=0
 ERROR=0
 
-# The cron schedule is authoritative in config/hosts.yaml.
-SCHEDULE="$(python3 - "$REPO_DIR/config/hosts.yaml" <<'PY'
-import sys, yaml
-with open(sys.argv[1]) as f:
-    data = yaml.safe_load(f) or {}
-print(data.get("backup", {}).get("schedule", "0 4 * * *"))
-PY
-)"
 
 lxc_run() {
   local cmd="$1" b64
@@ -86,10 +76,11 @@ fi
 # Compare the runner code and inventory. These files contain no secrets.
 HEAD_TREE="$(mktemp -d)"
 trap 'rm -rf "$HEAD_TREE"' EXIT
-git archive --format=tar HEAD -- scripts config/hosts.yaml | tar -x -C "$HEAD_TREE"
+SHIPPED=(scripts inventory/hosts.yml inventory/backup.yml)   # as deploy-backup-runner.sh ships them
+git archive --format=tar HEAD -- "${SHIPPED[@]}" | tar -x -C "$HEAD_TREE"
 while read -r rel; do
   check_file "$rel"
-done < <(git ls-tree -r --name-only HEAD -- scripts config/hosts.yaml)
+done < <(git ls-tree -r --name-only HEAD -- "${SHIPPED[@]}")
 
 # Cron must use the local copy at the configured schedule and must not use the
 # NAS mirror.
@@ -130,16 +121,17 @@ else
   echo "OK: release owned by root, not writable by others"
 fi
 
-# The local inventory must be readable and parseable by the runner.
+# The runner must be able to read its backup plan from the shipped inventory.
 rc=0
-lxc_run "cd \${ROOT:-}$TARGET_DIR && python3 -c 'import yaml; d=yaml.safe_load(open(\"config/hosts.yaml\")); assert d.get(\"guests\"); assert d.get(\"backup\")'" || rc=$?
+# (A release from before the planner has none: that is drift, not an error.)
+lxc_run "cd \${ROOT:-}$TARGET_DIR && { [ -f scripts/backup_plan.py ] || exit 1; } && python3 scripts/backup_plan.py check" || rc=$?
 if [ "$rc" -eq 0 ]; then
-  echo "OK: local config/hosts.yaml parses"
+  echo "OK: the runner reads its backup plan"
 elif [ "$rc" -ne 1 ]; then
-  echo "ERROR: cannot run the config/hosts.yaml check on LXC $LXC_ID (exit $rc)"
+  echo "ERROR: cannot run the backup plan check on LXC $LXC_ID (exit $rc)"
   ERROR=1
 else
-  echo "DRIFT: local config/hosts.yaml is unreadable or invalid"
+  echo "DRIFT: the runner cannot read its backup plan from its inventory"
   DRIFT=1
 fi
 

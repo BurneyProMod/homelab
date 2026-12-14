@@ -1,4 +1,4 @@
-# Inventory matching tests/fixtures/hosts.yaml (the backup fixture). TEST-NET only.
+# Inventory matching tests/fixtures/inventory/ (the backup fixture). TEST-NET only.
 guests:
   lxc:
     - {id: 900, name: app1, node: pve-test, ip: 192.0.2.10, backup: {label: app1, type: native, sources: [/srv/app1]}}

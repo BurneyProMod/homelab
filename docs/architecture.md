@@ -46,7 +46,7 @@ Internet → OPNsense (.1) → LAN 192.168.1.0/24
 | Compose stacks (11 Docker hosts) | `iac/docker/<host>/<stack>/` | `make deploy-stacks` | `make stacks-check` |
 | Edge Caddy + keepalived | `config/caddy/` | `scripts/deploy-caddy.sh` | `scripts/check-caddy-drift.sh` |
 | k3s apps | `iac/kubernetes/` | `scripts/deploy-k8s.sh` | `scripts/check-k8s-drift.sh` |
-| Backup runner (LXC 115) | `scripts/`, generated `config/hosts.yaml` | `scripts/deploy-backup-runner.sh` | `scripts/check-backup-runner-drift.sh` |
+| Backup runner (LXC 115) | `scripts/`, `inventory/hosts.yml` and `inventory/backup.yml` | `scripts/deploy-backup-runner.sh` | `scripts/check-backup-runner-drift.sh` |
 | Proxmox node config | `iac/ansible/playbooks/proxmox-*.yml` | ansible-playbook | `--check --diff` |
 | Guests, nodes, services (facts) | `inventory/` | n/a | `make audit` |
 

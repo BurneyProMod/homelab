@@ -233,7 +233,7 @@ done
 # ── Host / service configuration backups ─────────────────────────────────────
 # burndev-config: scripts/backup-burndev-config.sh (root cron on burndev).
 # kwsdisplay-config / grafana-db: the app-data runner's kwsdisplay-config
-# target (config/hosts.yaml); grafana.db is an SQLite-API snapshot, so its own
+# target (inventory/hosts.yml); grafana.db is an SQLite-API snapshot, so its own
 # mtime is the snapshot time.
 APP_NATIVE="$NAS_ROOT/backups/homelab/current/native"
 file_freshness_metrics "burndev-config" "$NAS_ROOT/backups/hosts/burndev"

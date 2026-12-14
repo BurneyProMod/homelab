@@ -9,7 +9,7 @@ jobs_setup() {
   cp "$REPO_DIR/scripts/deploy-burndev-jobs.sh" "$R/scripts/"; cp "$REPO_DIR/scripts/lib/release.sh" "$R/scripts/lib/"
   echo 'echo metrics v1' > "$R/scripts/backup-metrics.sh"
   echo 'hosts: {}' > "$R/inventory/hosts.yml"
-  echo 'x: 1' > "$R/config/hosts.yaml"
+  echo 'x: 1' > "$R/config/example.yml"
   echo '*/5 * * * * root cd /opt/homelab/current && cd "$(pwd -P)" && bash scripts/backup-metrics.sh' > "$R/iac/backup/backup-metrics.cron"
   echo '30 4 * * * root cd /opt/homelab/current && cd "$(pwd -P)" && bash scripts/backup-burndev-config.sh' > "$R/iac/backup/burndev-config.cron"
   git -C "$R" init -q && git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t commit -qm v1

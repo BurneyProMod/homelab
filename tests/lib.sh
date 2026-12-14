@@ -22,7 +22,7 @@ sandbox_init() {
   export PATH="$SANDBOX/bin:/usr/bin:/bin"
   export HOME="$SANDBOX/home"
   export NAS_ROOT="$SANDBOX/nas"
-  export HOSTS_YAML="$REPO_DIR/tests/fixtures/hosts.yaml"
+  export HOMELAB_INVENTORY_DIR="$REPO_DIR/tests/fixtures/inventory"
   export CADDY_INVENTORY="$REPO_DIR/tests/fixtures/inventory-edge.yml"
   export BACKUP_LOG_FILE="$SANDBOX/backup.log"
   export BACKUP_STATE_DIR="$SANDBOX/state"

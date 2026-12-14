@@ -298,7 +298,7 @@ backups:
     target: synology /volume1/homelab/backups/homelab (native/kwsdisplay-config, in each recovery point)
     schedule: 04:00 daily, with the app-data backup
     state: running
-    note: /opt/docker/monitoring and an sqlite copy of grafana.db (config/hosts.yaml standalone)
+    note: /opt/docker/monitoring and an sqlite copy of grafana.db (the kwsdisplay backup fields in inventory/hosts.yml)
     verified: "2026-12-14"
 
   - name: repo mirror to NAS

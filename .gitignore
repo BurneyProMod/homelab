@@ -47,8 +47,6 @@ __pycache__/
 !/config/caddy/
 !/config/caddy/**
 !/config/**/*.example
-# Generated from inventory/ by scripts/render-backup-config.py; tracked.
-!/config/hosts.yaml
 
 # ── Docker runtime data and secrets ──────────────────────────────────────────
 # Allow compose.yaml and .env.example as reference; ignore everything else.

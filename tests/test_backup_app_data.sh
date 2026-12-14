@@ -4,7 +4,7 @@
 ORIG=("default Deployment web 2" "default StatefulSet db 1" "tools Deployment notes 1" "tools Deployment idle 0")
 
 test_fixture_uses_documentation_addresses() {
-  ! grep -E 'ip: ' "$HOSTS_YAML" | grep -vqE 'ip: 192\.0\.2\.' || fail "fixture must use 192.0.2.0/24 only"
+  ! grep -hoE 'ip: [^,}]+' "$HOMELAB_INVENTORY_DIR"/*.yml | grep -vqE 'ip: 192\.0\.2\.' || fail "fixture must use 192.0.2.0/24 only"
 }
 
 test_unknown_argument_is_rejected_without_side_effects() {
@@ -180,21 +180,22 @@ test_failed_volume_listing_fails_the_target_instead_of_looking_empty() {
 test_sqlite_snapshot_copy_uses_the_jump_host() {
   # Old bug: the snapshot rsync ignored bjump and went straight to the host.
   k3s_state "${ORIG[@]}"
-  python3 - "$HOSTS_YAML" "$SANDBOX/hosts.yaml" <<'PY'
+  cp -r "$HOMELAB_INVENTORY_DIR" "$SANDBOX/inventory"
+  python3 - "$SANDBOX/inventory/hosts.yml" <<'PY'
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))
-d["standalone"] = [{"name": "kiosk", "ip": "192.0.2.90", "ssh_user": "op", "stacks": "", "blabel": "kiosk",
-                    "btype": "native", "bjump": "op@192.0.2.91", "sources": "sqlite:/var/lib/app/app.db"}]
-d["backup_targets"].append("standalone:kiosk")
-yaml.safe_dump(d, open(sys.argv[2], "w"), default_flow_style=None, sort_keys=False)
+d["physical_hosts"] = [{"id": "kiosk", "ip": "192.0.2.90", "ssh_user": "op",
+                        "backup": {"label": "kiosk", "type": "native", "jump": "op@192.0.2.91",
+                                   "sources": ["sqlite:/var/lib/app/app.db"]}}]
+yaml.safe_dump(d, open(sys.argv[1], "w"), default_flow_style=None, sort_keys=False)
 PY
-  HOSTS_YAML="$SANDBOX/hosts.yaml" run_backup
+  HOMELAB_INVENTORY_DIR="$SANDBOX/inventory" run_backup
   assert_eq "$RC" 0 "$(tail -3 "$SANDBOX/out.log")"
   assert_file_contains "$FAKE_LOG" "-J op@192.0.2.91 op@192.0.2.90:.cache/homelab-backup/app.db"
   # The snapshot is checked on the host before it is copied; a bad one fails the target.
   assert_file_contains "$FAKE_LOG" 'PRAGMA integrity_check'
   touch "$SANDBOX/sqlite-corrupt"
-  HOSTS_YAML="$SANDBOX/hosts.yaml" run_backup
+  HOMELAB_INVENTORY_DIR="$SANDBOX/inventory" run_backup
   assert_eq "$RC" 1
   assert_file_contains "$SANDBOX/backup.log" "sqlite snapshot failed (or failed PRAGMA integrity_check) for /var/lib/app/app.db"
   assert_file_contains "$SANDBOX/out.log" "standalone:kiosk"

@@ -30,7 +30,8 @@ set -euo pipefail
 #                  scaled down or suspended (needs no NAS), then exit
 #
 # Environment overrides (used by tests/; production uses the defaults):
-#   NAS_ROOT, HOSTS_YAML         see lib-paths.sh / lib-config.sh
+#   NAS_ROOT                     see lib-paths.sh
+#   HOMELAB_INVENTORY_DIR        inventory read by backup_plan.py (default inventory/)
 #   BACKUP_LOG_FILE              default /var/log/backup-app-data.log
 #   BACKUP_STATE_DIR             default ~/.local/state/homelab-backup
 #   K3S_WAIT_TIMEOUT             seconds to wait for k3s pods to stop (180)
@@ -54,7 +55,6 @@ done
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_DIR/scripts/lib-paths.sh"
-source "$REPO_DIR/scripts/lib-config.sh"
 LOG_FILE="${BACKUP_LOG_FILE:-/var/log/backup-app-data.log}"
 STATE_DIR="${BACKUP_STATE_DIR:-$HOME/.local/state/homelab-backup}"
 K3S_WAIT_TIMEOUT="${K3S_WAIT_TIMEOUT:-180}"
@@ -156,66 +156,69 @@ fi
 # /etc/caddy -> etc_caddy ; /var/lib/caddy -> var_lib_caddy
 dir_slug() { echo "$1" | sed -e 's#^/##' -e 's#/#_#g'; }
 
-# ── Manifest (source of truth: config/hosts.yaml) ─────────────────────────────
-# Each list is read strictly: a reader failure aborts the run, and the parsed
-# target names must equal the rendered backup_targets list exactly.
-read_cfg() { # var getter
+# ── Plan (source of truth: inventory/, through scripts/backup_plan.py) ─────────
+# One planner call per list; any inventory problem fails the planner, and so
+# the whole run, before anything is touched. Lines are tab-separated with no
+# empty field ("-" for none), so `IFS=$'\t' read` keeps every field in place.
+plan() { # var kind
   local __out
-  if ! __out="$("$2")"; then
-    log "ERROR: $2 failed reading $HOSTS_YAML. Aborting."
+  if ! __out="$(python3 "$REPO_DIR/scripts/backup_plan.py" "$2")"; then
+    log "ERROR: the backup plan ($2) could not be read from the inventory. Aborting."
     exit 1
   fi
   printf -v "$1" '%s' "$__out"
 }
-read_cfg GUEST_LINES cfg_guests_backup
-read_cfg PG_LINES cfg_pg_targets
-read_cfg STANDALONE_LINES cfg_standalone_backup
-read_cfg ALL_GUEST_LINES cfg_guests_strict
-read_cfg EXPECTED_LINES cfg_backup_targets
+plan GUEST_LINES guests
+plan PG_LINES postgres
+plan STANDALONE_LINES standalone
+plan K3S_LINES k3s
+plan EXPECTED_LINES targets
 
 # GUESTS entries: label|target|jump|type|pause(comma sep or -)|source-dirs(space sep)
 # type: docker = compose project dirs + named volumes; native = data dirs only
 # jump: "-" or "root@192.168.1.40" (caddy LXC 101 bridges to the 10.30.0.0/24 media VLAN)
 GUESTS=()
-while read -r blabel ip btype bjump bpause sources; do
-  [ -n "$blabel" ] && [ -n "$ip" ] || continue
+while IFS=$'\t' read -r blabel ip btype bjump bpause sources; do
+  [ -n "$blabel" ] || continue
   GUESTS+=("$blabel|root@$ip|$bjump|$btype|$bpause|$sources")
 done <<< "$GUEST_LINES"
 
 # PG_TARGETS entries: label|target|container|user|scope|database
 PG_TARGETS=()
-while read -r blabel ip container user scope database; do
+while IFS=$'\t' read -r blabel ip container user scope database; do
   [ -n "$blabel" ] || continue
   PG_TARGETS+=("$blabel|root@$ip|$container|$user|$scope|$database")
 done <<< "$PG_LINES"
 
 # STANDALONE entries: label|target|ssh_user|jump|type|sources
 STANDALONE=()
-while read -r blabel ip ssh_user btype bjump sources; do
-  [ -n "$blabel" ] && [ -n "$ip" ] || continue
+while IFS=$'\t' read -r blabel ip ssh_user btype bjump sources; do
+  [ -n "$blabel" ] || continue
   STANDALONE+=("$blabel|$ssh_user@$ip|$ssh_user|$bjump|$btype|$sources")
 done <<< "$STANDALONE_LINES"
 
-# K3S_NODES entries: name|npburney@ip (guests with role=k3s)
+# K3S_NODES entries: name|npburney@ip (running guests with role k3s)
 K3S_NODES=()
-while read -r _vmid _node name ip _type role _stack; do
-  [ "${role:-}" = "k3s" ] || continue
+while IFS=$'\t' read -r name ip; do
+  [ -n "$name" ] || continue
   K3S_NODES+=("$name|npburney@$ip")
-done <<< "$ALL_GUEST_LINES"
+done <<< "$K3S_LINES"
 
+# What was parsed must be exactly the planner's own target list: a line lost
+# or split while reading the lists above aborts the run here.
 discovered="$( {
   for e in "${GUESTS[@]}"; do echo "guest:${e%%|*}"; done
   for e in "${STANDALONE[@]}"; do echo "standalone:${e%%|*}"; done
   for e in "${PG_TARGETS[@]}"; do echo "postgres:${e%%|*}"; done
   for e in "${K3S_NODES[@]}"; do echo "k3s:${e%%|*}"; done
-} | sort)"
-expected="$(sed '/^$/d' <<< "$EXPECTED_LINES" | sort)"
+} | LC_ALL=C sort)"
+expected="$(sed '/^$/d' <<< "$EXPECTED_LINES" | LC_ALL=C sort)"
 if [ -z "$expected" ]; then
-  log "ERROR: backup_targets in $HOSTS_YAML is empty. Aborting."
+  log "ERROR: the backup plan has no targets. Aborting."
   exit 1
 fi
 if [ "$discovered" != "$expected" ]; then
-  log "ERROR: parsed targets differ from backup_targets in $HOSTS_YAML. Aborting."
+  log "ERROR: parsed targets differ from the planner's target list. Aborting."
   log "  missing: $(comm -13 <(echo "$discovered") <(echo "$expected") | tr '\n' ' ')"
   log "  unexpected: $(comm -23 <(echo "$discovered") <(echo "$expected") | tr '\n' ' ')"
   exit 1

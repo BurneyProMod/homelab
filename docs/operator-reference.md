@@ -23,7 +23,7 @@ promtool), and runs `make validate rules-test` there with no network.
 
 | Tool | Used by | Install |
 |------|---------|---------|
-| python3 ≥ 3.11 + PyYAML (3.13.5, 6.0.2) | every `*.py`, `lib-config.sh` (no PyYAML: every getter fails with "PyYAML is required") | `apt install python3-yaml` |
+| python3 ≥ 3.11 + PyYAML (3.13.5, 6.0.2) | every `*.py`, including `backup_plan.py` (no PyYAML: it fails with "PyYAML is required" and the backup aborts) | `apt install python3-yaml` |
 | Docker CLI + compose plugin (29.10, v5.8) | `check-policy.py` stacks rule (`docker compose config`; missing: exit 2), `make rules-test` (promtool image) | Docker's apt repo |
 | ansible-core, ansible-lint, yamllint, shellcheck (2.19, 26.11, 1.38, 0.11) | `make lint`, every playbook | `make ansible-deps` (pinned in `iac/ansible/requirements.txt` / `.yml`, into `iac/ansible/.venv`) |
 | kubectl (1.36) with the pinned k3s context | `check-k8s-drift.sh`, `deploy-k8s.sh`, `make audit`, `make k8s-validate-live` | `scripts/lib-context.sh` refuses any other context |
@@ -63,13 +63,13 @@ check form first and read its diff.
 | `backup-app-data.sh --k3s-recover` (on the runner) | the k3s API | restores workloads a backup left scaled down/suspended | `k3s_maintenance.py ... pending` |
 | `make integration-test` | the repo | a throwaway privileged k3s container | — |
 | `make k8s-validate-live` | `iac/kubernetes`, the k3s API (discovery only) | nothing (`--dry-run=client`) | — |
-| `make render` | `inventory/hosts.yml`, `inventory/backup.yml` | writes `config/hosts.yaml` | `make render-check` |
+| `make backup-plan-check` | `inventory/hosts.yml`, `inventory/backup.yml` | nothing | — |
 | `make audit` | every host over SSH, the k3s API (read-only) | writes `audit/<date>/raw/`, `audit/latest-drift.md` (gitignored) | — |
 | `make stacks-check` | every stack host | nothing (Ansible `--check --diff`) | — |
 | `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>*.env` | that host's stack files; `up -d`, then restarts the services that declare a changed file (`x-homelab-on-change`); refuses undeclared files; on failure restores and verifies the old files | `make stacks-check` (all hosts) |
 | `make stack-recover HOST=h STACK=s` | `/var/tmp/compose-<s>.deploy/` on the host | restores the files a failed deploy could not verifiably roll back, verifies them and the stack, drops the lock | `make stacks-check` |
 | `bash scripts/deploy-caddy.sh [--apply] [--node N]` | `config/caddy/`, `docker-caddy.env`, `inventory/hosts.yml` (pair addresses, keepalived router_id/priority) | without `--apply`: nothing. With it: holds the pair lock (75 when busy), files on the backup node then the master, reloads only what changed | the same command without `--apply` |
-| `bash scripts/deploy-backup-runner.sh [--rev R]` | `scripts/`, `config/hosts.yaml` at a commit (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current` and root's cron entries (backup, monthly restore drill) on the runner LXC (`backup.runner`); refuses (exit 75) while a backup runs | `check-backup-runner-drift.sh` |
+| `bash scripts/deploy-backup-runner.sh [--rev R]` | `scripts/`, `inventory/hosts.yml`, `inventory/backup.yml` at a commit (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current` and root's cron entries (backup, monthly restore drill) on the runner LXC (`backup.runner`); refuses (exit 75) while a backup runs | `check-backup-runner-drift.sh` |
 | `make ansible-proxmox-update` / `-nodes-update` | inventory | apt upgrades on guests / rolling node upgrade **with reboots** | the `-check` targets |
 | `make ansible-proxmox-vzdump` | inventory | `/etc/vzdump.conf` on the nodes | `-vzdump-check` |
 | `restore-app-data.sh restore ... [--apply]` | NAS recovery points | without `--apply`: nothing. With it: a `.restored-<ts>` copy beside the original, ownership applied and checked; never the live path or inside it | `restore-app-data.sh verify` |
@@ -84,9 +84,9 @@ hide it.
 
 | Fact | Edit | Generated / consumed by | Deployed by | Drift check |
 |------|------|-------------------------|-------------|-------------|
-| Hosts, guests, IPs, nodes, roles, logins (`ssh_user`), stacks, backup sources, keepalived roles | `inventory/hosts.yml` | Ansible inventory (`homelab.py`), `config/hosts.yaml`, Caddy pair addresses and keepalived settings, runner location | — | `make audit`, `make validate` (semantic rules in `scripts/inventory_policy.py`) |
+| Hosts, guests, IPs, nodes, roles, logins (`ssh_user`), stacks, backup sources, keepalived roles | `inventory/hosts.yml` | Ansible inventory (`homelab.py`), the backup plan (`backup_plan.py`), Caddy pair addresses and keepalived settings, runner location | — | `make audit`, `make validate` (semantic rules in `scripts/inventory_policy.py`) |
 | Services, network, storage records | `inventory/{services,network,storage}.yml` | `network.yml public_hosts` is checked against the Caddyfile | — | `make validate` (`edge`, inventory rules) |
-| Backup runner settings | `inventory/backup.yml` | `config/hosts.yaml` (**never edit it**: `make render`) | `deploy-backup-runner.sh` | `check-backup-runner-drift.sh` |
+| Backup runner settings | `inventory/backup.yml` | the backup plan (`backup_plan.py`; nothing generated) | `deploy-backup-runner.sh` | `check-backup-runner-drift.sh` |
 | Compose stacks | `iac/docker/<host>/<stack>/` (`_shared/` for all hosts) | — | `make deploy-stacks` | `make stacks-check` |
 | Stack secrets | `~/.secrets/docker-<stack>.env` / `.tmpl.env` on burndev | names listed in `.env.example` / `tmpl.env.example` (policy rule `env`) | `make deploy-stacks` | `make stacks-check` |
 | Edge Caddy + keepalived | `config/caddy/` (`keepalived.conf.tmpl`; per-node values in `inventory/hosts.yml`) | — | `deploy-caddy.sh` | `check-caddy-drift.sh` |

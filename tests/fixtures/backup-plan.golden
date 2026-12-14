@@ -1,0 +1,24 @@
+# Expected scripts/backup_plan.py output for tests/fixtures/inventory/, written
+# from the old lib-config.sh readers on the matching config/hosts.yaml fixture.
+# One block per kind; fields are separated by one tab.
+[guests]
+app1	192.0.2.10	native	-	-	/srv/app1
+app2	192.0.2.20	docker	-	-	/srv/app2
+dbhost	192.0.2.30	docker	-	-	/srv/db
+[standalone]
+[postgres]
+dbhost	192.0.2.30	db-1	app	cluster	-
+[k3s]
+k3s-a	192.0.2.70
+k3s-b	192.0.2.71
+k3s-c	192.0.2.72
+[runner]
+115	pve-a	192.0.2.65	0 4 * * *
+[targets]
+guest:app1
+guest:app2
+guest:dbhost
+k3s:k3s-a
+k3s:k3s-b
+k3s:k3s-c
+postgres:dbhost

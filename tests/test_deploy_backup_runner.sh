@@ -30,7 +30,8 @@ test_deploy_installs_release_switches_cron_and_removes_old_layout() {
   assert_eq "$RC" 0 "$(cat "$SANDBOX/r.log")"
   assert_eq "$(readlink "$L/opt/homelab/current")" "releases/$HEAD_SHA"
   [ -f "$L/opt/homelab/current/scripts/backup-app-data.sh" ] || fail "runner script missing"
-  [ -f "$L/opt/homelab/current/config/hosts.yaml" ] || fail "hosts.yaml missing"
+  [ -f "$L/opt/homelab/current/inventory/backup.yml" ] || fail "inventory/backup.yml missing"
+  [ -f "$L/opt/homelab/current/scripts/backup_plan.py" ] || fail "backup_plan.py missing"
   [ ! -e "$L/opt/homelab/scripts" ] || fail "old layout left behind"
   assert_file_contains "$L/crontab" '15 3 * * * /usr/local/bin/other-job'
   assert_file_contains "$L/crontab" '0 4 * * * cd /opt/homelab/current && cd "$(pwd -P)" && bash scripts/backup-app-data.sh'

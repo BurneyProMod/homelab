@@ -41,11 +41,10 @@ set -euo pipefail
 # Exit: 0 ok, 1 verification, restore or drill failed, 2 usage error, 75 a
 # backup run holds the lock (verify/restore/drill wait for no one).
 #
-# Environment: NAS_ROOT, HOSTS_YAML, BACKUP_STATE_DIR as in backup-app-data.sh.
+# Environment: NAS_ROOT, HOMELAB_INVENTORY_DIR, BACKUP_STATE_DIR as in backup-app-data.sh.
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_DIR/scripts/lib-paths.sh"
-source "$REPO_DIR/scripts/lib-config.sh"
 SNAP_ROOT="$NAS_ROOT/backups/homelab/snapshots"
 STATE_DIR="${BACKUP_STATE_DIR:-$HOME/.local/state/homelab-backup}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8)
@@ -162,17 +161,19 @@ sys.exit(1 if problems else 0)
 PY
 }
 
-# host_for TARGET -> "user@ip jump" from config/hosts.yaml
+# host_for TARGET -> "user@ip jump" from the backup plan (scripts/backup_plan.py)
 host_for() {
-  local kind="${1%%:*}" label="${1#*:}" line
+  local kind="${1%%:*}" label="${1#*:}" lines line
   case "$kind" in
     guest|postgres)
-      line="$(cfg_guests_backup | awk -v l="$label" '$1 == l {print "root@" $2, $4}')" ;;
+      lines="$(python3 "$REPO_DIR/scripts/backup_plan.py" guests)" || die "cannot read the backup plan"
+      line="$(awk -F'\t' -v l="$label" '$1 == l {print "root@" $2, $4}' <<< "$lines")" ;;
     standalone)
-      line="$(cfg_standalone_backup | awk -v l="$label" '$1 == l {print $3 "@" $2, $5}')" ;;
+      lines="$(python3 "$REPO_DIR/scripts/backup_plan.py" standalone)" || die "cannot read the backup plan"
+      line="$(awk -F'\t' -v l="$label" '$1 == l {print $3 "@" $2, $5}' <<< "$lines")" ;;
     *) die "cannot restore $kind targets with this tool (k3s: copy the PVC dir back by hand)" ;;
   esac
-  [ -n "$line" ] || die "no host for $1 in $HOSTS_YAML"
+  [ -n "$line" ] || die "no host for $1 in the inventory's backup plan"
   echo "$line"
 }
 ssh_to() { # target jump cmd
