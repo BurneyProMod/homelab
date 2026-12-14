@@ -86,7 +86,7 @@
     project_src: "{{ item.ConfigFiles.split(',') | first | dirname }}"
     files: "{{ item.ConfigFiles.split(',') | map('basename') | list }}"
     state: present
-    pull: always
+    pull: "{{ 'always' if proxmox_guest_update_compose_pull | bool else 'missing' }}"
     recreate: auto
     remove_orphans: false
     remove_volumes: false

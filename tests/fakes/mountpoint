@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "mountpoint $*" >> "$FAKE_LOG"
+exit 0
