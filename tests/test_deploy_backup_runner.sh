@@ -35,6 +35,8 @@ test_deploy_installs_release_switches_cron_and_removes_old_layout() {
   assert_file_contains "$L/crontab" '15 3 * * * /usr/local/bin/other-job'
   assert_file_contains "$L/crontab" '0 4 * * * cd /opt/homelab/current && cd "$(pwd -P)" && bash scripts/backup-app-data.sh'
   assert_eq "$(grep -c backup-app-data "$L/crontab")" 1
+  assert_file_contains "$L/crontab" '30 5 3 * * cd /opt/homelab/current && cd "$(pwd -P)" && bash scripts/restore-app-data.sh drill'
+  assert_eq "$(grep -c 'restore-app-data.sh drill' "$L/crontab")" 1
   [ -z "$(find "$L/opt/homelab" ! -type l -perm /022)" ] || fail "writable by others"
 }
 
@@ -66,6 +68,11 @@ test_drift_check_after_deploy() {
   runner_drift
   assert_eq "$RC" 0 "$(cat "$SANDBOX/d.log")"
   assert_file_contains "$SANDBOX/d.log" "OK: release owned by root, not writable by others"
+  assert_file_contains "$SANDBOX/d.log" "OK: cron runs the restore drill"
+  sed -i '/restore-app-data.sh drill/d' "$L/crontab"
+  runner_drift
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: cron does not run: 30 5 3 * *"
   chmod g+w "$L/opt/homelab/current/scripts/backup-app-data.sh"
   runner_drift
   assert_eq "$RC" 1

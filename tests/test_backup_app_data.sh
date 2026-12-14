@@ -191,4 +191,11 @@ PY
   HOSTS_YAML="$SANDBOX/hosts.yaml" run_backup
   assert_eq "$RC" 0 "$(tail -3 "$SANDBOX/out.log")"
   assert_file_contains "$FAKE_LOG" "-J op@192.0.2.91 op@192.0.2.90:.cache/homelab-backup/app.db"
+  # The snapshot is checked on the host before it is copied; a bad one fails the target.
+  assert_file_contains "$FAKE_LOG" 'PRAGMA integrity_check'
+  touch "$SANDBOX/sqlite-corrupt"
+  HOSTS_YAML="$SANDBOX/hosts.yaml" run_backup
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/backup.log" "sqlite snapshot failed (or failed PRAGMA integrity_check) for /var/lib/app/app.db"
+  assert_file_contains "$SANDBOX/out.log" "standalone:kiosk"
 }

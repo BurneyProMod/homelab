@@ -29,6 +29,7 @@ tests:
       - {series: 'homelab_backup_collector_success', values: '1x15'}
       # eval at 10m: time() = 600, so 590 is 10s old
       - {series: 'homelab_backup_collector_last_run_seconds', values: '590x15'}
+      - {series: 'homelab_restore_test_last_success_seconds', values: '500x15'}
       - {series: 'homelab_health_last_run_timestamp', values: '590x15'}
       - {series: 'homelab_guest_autostart_state_unknown{node="pve-core"}', values: '0x15'}
       - {series: 'homelab_containers_check_ok{host="burndev"}', values: '1x15'}
@@ -56,6 +57,7 @@ tests:
       - {eval_time: 10m, alertname: backup-vzdump-incomplete, exp_alerts: []}
       - {eval_time: 10m, alertname: backup-storage-low, exp_alerts: []}
       - {eval_time: 10m, alertname: backup-collector-stale, exp_alerts: []}
+      - {eval_time: 10m, alertname: restore-test-stale, exp_alerts: []}
       - {eval_time: 10m, alertname: homelab-health-stale, exp_alerts: []}
       - {eval_time: 10m, alertname: homelab-guest-autostart-unknown, exp_alerts: []}
 
@@ -77,6 +79,8 @@ tests:
       - {series: 'homelab_backup_expected_guests{exported_job="vzdump-pve-core"}', values: '7x15'}
       - {series: 'homelab_backup_collector_success', values: '0x15'}
       - {series: 'homelab_backup_collector_last_run_seconds', values: '0x15'}
+      # last passed drill 36 days before the test's time 0 (35 days = 3024000 s)
+      - {series: 'homelab_restore_test_last_success_seconds', values: '-3110400x15'}
       - {series: 'homelab_guest_autostart_state_unknown{node="pve-gpu"}', values: '1x15'}
       # homelab_health_last_run_timestamp: absent
       - {series: 'homelab_containers_check_ok{host="kwsdisplay"}', values: '0x15'}
@@ -120,6 +124,9 @@ tests:
         exp_alerts: [{exp_labels: {exported_job: vzdump-pve-core}}]
       - eval_time: 12m   # time() 720: last run at 0 is 720s old
         alertname: backup-collector-stale
+        exp_alerts: [{exp_labels: {}}]
+      - eval_time: 10m
+        alertname: restore-test-stale
         exp_alerts: [{exp_labels: {}}]
       - eval_time: 10m
         alertname: homelab-health-stale
