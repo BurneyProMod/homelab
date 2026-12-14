@@ -311,3 +311,11 @@ test_unfilled_template_placeholder_fails() {
   assert_eq "$RC" 1
   assert_file_contains "$SANDBOX/pf.log" "has a placeholder caddy-pair.sh does not fill"
 }
+
+test_reload_alias_is_gone() {
+  # --apply is the only way to deploy; an old --reload habit fails safely.
+  caddy_setup
+  deploy --reload
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/d.log" "unknown argument: --reload"
+}

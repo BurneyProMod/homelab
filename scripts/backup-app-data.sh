@@ -15,9 +15,8 @@ set -euo pipefail
 # at backup time, because the unprivileged runner (uid 100000 on the NAS) cannot
 # chown on the NFS mount. Restore applies it on the guest side where it runs as
 # root. Source dirs are named by path slug (/etc/caddy -> etc_caddy) so distinct
-# paths can never collide (the old basename scheme merged /etc/caddy and
-# /var/lib/caddy into one "caddy" dir and the second rsync --delete wiped the
-# first -- fixed 2026-08-13).
+# paths never share a directory: two sources in one directory would let the
+# second rsync --delete wipe the first (backup_plan.py rejects collisions).
 #
 # Docker guests not backed by a postgres dump are stopped (docker compose stop)
 # before their data is copied and started afterwards, so SQLite / file-backed
@@ -117,7 +116,8 @@ PENDING_STARTS=()
 K3S_SCALED=false     # true while a k3s quiesce may have left changes to undo
 K3S_LEASE=false      # true while this run holds the cluster maintenance lease
 resume_verb() { [ "$1" = pause ] && echo unpause || echo start; }
-ing() { case "$1" in stop) echo stopping ;; *e) echo "${1%e}ing" ;; *) echo "${1}ing" ;; esac; }
+# The log word for each docker compose verb used here.
+verb_ing() { case "$1" in stop) echo stopping ;; pause) echo pausing ;; start) echo starting ;; unpause) echo unpausing ;; esac; }
 
 on_exit() {
   local e target jump cf services how
@@ -343,8 +343,8 @@ capture_owners() { # target jump srcdir destdir
 
 # remote_compose_file target jump srcdir -> compose file path, or fail.
 # The check MUST run on the guest: $srcdir is a path on the remote host and
-# does not exist on the backup runner (fixed 2026-08-13; previously this ran
-# locally so quiescing silently never happened).
+# does not exist on the backup runner, so a local check would always fail and
+# quiescing would silently never happen.
 remote_compose_file() { # target jump srcdir
   local target="$1" jump="$2" srcdir="$3"
   local name
@@ -369,7 +369,7 @@ pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
 }
 
 # ── Docker / native guests ────────────────────────────────────────────────────
-# Quiesce (fixed 2026-12-12): only the services that were running are stopped,
+# Quiesce: only the services that were running are stopped,
 # and only those are started again. If any project cannot be quiesced (no
 # compose file, unreadable state, failed stop) the guest's data is NOT copied:
 # an inconsistent copy would replace the last consistent one.
@@ -403,7 +403,7 @@ backup_guests() {
         case ",$pause," in *",$src,"*) how=pause ;; esac
         e="$target|$jump|$cf|$running|$how"
         stopped+=("$e"); PENDING_STARTS+=("$e")
-        log "  $(ing "$how") $src ($running) for consistent snapshot"
+        log "  $(verb_ing "$how") $src ($running) for consistent snapshot"
         if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $how" >>"$LOG_FILE" 2>&1; then
           warn "$how failed for $src"
           quiesced=false; break
@@ -445,7 +445,7 @@ backup_guests() {
     for e in "${stopped[@]}"; do
       IFS='|' read -r _t _j cf services how <<< "$e"
       verb="$(resume_verb "$how")"
-      log "  $(ing "$verb") $cf ($services)"
+      log "  $(verb_ing "$verb") $cf ($services)"
       if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $verb $services" >>"$LOG_FILE" 2>&1; then
         warn "${verb^^} FAILED for $cf - manual intervention required"
       fi
@@ -501,7 +501,7 @@ backup_standalone() {
 }
 
 # ── Postgres dumps ────────────────────────────────────────────────────────────
-# Explicit targets (fixed 2026-12-12): container, role and scope come from
+# Explicit targets: container, role and scope come from
 # inventory/backup.yml. The dump streams into a hidden .partial file, and is
 # promoted only when the remote command succeeded AND the dump ends with
 # pg_dump's own completion marker. Names say what the file is:
@@ -586,7 +586,7 @@ backup_k3s() {
         warn "k3s rsync failed for $label"
       fi
       # Ownership manifest (sudo runs the WHOLE command: npburney cannot cd into
-      # root-owned /var/lib/rancher/k3s/storage itself -- fixed 2026-08-13).
+      # root-owned /var/lib/rancher/k3s/storage itself).
       if ! ssh -n "${SSH_OPTS[@]}" "$target" \
           "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
         warn "ownership manifest failed for k3s $label"

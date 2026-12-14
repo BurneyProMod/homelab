@@ -27,7 +27,7 @@ Use the repository as the source of truth:
 # No live file or service is touched.
 bash scripts/deploy-caddy.sh
 
-# Deploy (--reload is an accepted alias); --node 101|103 limits it to one node
+# Deploy; --node 101|103 limits it to one node
 bash scripts/deploy-caddy.sh --apply
 ```
 
