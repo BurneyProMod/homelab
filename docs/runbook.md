@@ -23,9 +23,32 @@ make stacks-check                               # drift only, all hosts
 make deploy-stacks HOST=lxc-112 STACK=vikunja   # apply one stack
 ```
 
-A stack whose compose file or `.env` changed is `up -d`'d (only changed
-containers are recreated). A stack where only a mounted config file changed is
-restarted.
+Each stack is first built complete in a temporary directory on the target and
+validated there with `docker compose config`, using the new `.env`. Nothing in
+the live directory changes unless that passes, and `--check` validates the new
+files, not the live ones. Then, per stack (`roles/compose_stack`):
+
+- compose file or `.env` changed: `up -d` (compose recreates only containers
+  whose definition changed);
+- a build input changed (anything under a service's `build.context`):
+  `up -d --build <that service>`;
+- a mounted config file changed: restart only the services that bind-mount it
+  (or use it as a `configs:` file);
+- a service with `network_mode: service:<parent>` (qBittorrent behind gluetun)
+  is restarted after its parent, or recreated if the parent was recreated;
+- a changed file that no service mounts is listed in the plan and restarts
+  nothing;
+- orphan containers are listed, and removed only with
+  `-e compose_stack_remove_orphans=true`.
+
+Afterwards the touched services must be running and healthy within 180 s
+(`compose_stack_verify_timeout`). A service that was already unhealthy before
+the deploy is reported but not used to judge it. On failure the previous
+files are restored from `/var/tmp/compose-rollback-<stack>.tar` (kept, with
+`.created`), the stack is brought back up, the play fails and later stacks on
+that host are skipped. Manual rollback: `cd <live dir> && tar -xpf
+/var/tmp/compose-rollback-<stack>.tar`, delete the paths listed in
+`.created`, `docker compose up -d`.
 
 ### Self-healing: what restarts what
 

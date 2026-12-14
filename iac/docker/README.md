@@ -5,8 +5,15 @@
 - `compose.yaml` — the compose file
 - `live-path` — absolute path of the compose file on the host
 - `.env.example` — key names of the `.env` (values: `~/.secrets/docker-<stack>.env`)
-- other files — copied next to the compose file; `*.j2` files are templated
-  with `stack_secrets` from `~/.secrets/docker-<stack>.tmpl.env`
+- other files — copied next to the compose file (subdirectories are created);
+  `*.j2` files are templated with `stack_secrets` from
+  `~/.secrets/docker-<stack>.tmpl.env`, read with Compose's `.env` rules
+  (quotes, `export`, inline ` #` comments; a `$` must be single-quoted)
+
+Secret files, such as a compose `secrets:` file (e.g. monitoring's
+`grafana-admin-pass.txt`), go in `~/.secrets/docker-<stack>.files/` under the
+same relative path. They are installed mode 0600 and never shown in diffs.
+Without that directory, nothing changes for the stack.
 
 `<host>` is the guest name (LXCs) or host id from `inventory/hosts.yml`, and the
 host's `stacks:` list there decides what is deployed. `_shared/<stack>/` is

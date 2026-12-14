@@ -36,6 +36,18 @@ vip:
     - backup: lxc-101 on pve-gpu
   verified: "2026-10-22"
 
+# Identity of the homelab k3s cluster. Scripts that run kubectl from burndev
+# (scripts/lib-context.sh) use this context by name, never the current one, and
+# refuse to run unless its CA and the live kube-system UID match these values.
+# Not secrets: the CA fingerprint is public and the UID is an identifier.
+# Re-pin only after a deliberate cluster rebuild.
+k3s_cluster:
+  context: default
+  api_servers: [https://192.168.1.70:6443, https://192.168.1.71:6443, https://192.168.1.72:6443]
+  ca_sha256: "31:C7:58:39:ED:BF:60:0B:39:B5:7B:72:2F:3F:4B:5E:36:13:21:66:C9:1F:EA:95:8A:35:15:F2:04:33:55:75"
+  kube_system_uid: 7eb258de-91a1-4ef3-9c3b-7d74eac04874
+  verified: "2026-12-13"
+
 # Isolated host-only bridges (not true VLANs)
 isolated_bridges:
   - name: vmbr1
