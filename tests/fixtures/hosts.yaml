@@ -1,6 +1,22 @@
 # Test fixture for tests/. Documentation-only addresses (RFC 5737 TEST-NET-1).
 guests:
   - { vmid: 900, node: pve-test, name: app1, ip: 192.0.2.10, type: lxc, enabled: true, role: "", stack: "", blabel: app1, btype: native, bjump: "-", sources: "/srv/app1" }
+  - { vmid: 901, node: pve-test, name: app2, ip: 192.0.2.20, type: lxc, enabled: true, role: "", stack: "", blabel: app2, btype: docker, bjump: "-", sources: "/srv/app2" }
+  - { vmid: 902, node: pve-test, name: dbhost, ip: 192.0.2.30, type: lxc, enabled: true, role: "", stack: "", blabel: dbhost, btype: docker, bjump: "-", sources: "/srv/db" }
   - { vmid: 920, node: pve-test, name: k3s-a, ip: 192.0.2.70, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
   - { vmid: 921, node: pve-test, name: k3s-b, ip: 192.0.2.71, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
   - { vmid: 922, node: pve-test, name: k3s-c, ip: 192.0.2.72, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
+
+pg_targets:
+  - { blabel: dbhost, ip: 192.0.2.30, container: db-1, user: app, scope: cluster, database: "" }
+
+standalone: []
+
+backup_targets:
+  - "guest:app1"
+  - "guest:app2"
+  - "guest:dbhost"
+  - "postgres:dbhost"
+  - "k3s:k3s-a"
+  - "k3s:k3s-b"
+  - "k3s:k3s-c"

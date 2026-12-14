@@ -18,8 +18,18 @@ nas:
     burndev: /mnt/syn
   backup_root: backups/homelab
 
-# Postgres-dump targets (pg_dumpall). Must match a backup label in hosts.yml.
-pg_targets: [immich, paperless, authentik]
+# Postgres-dump targets. `label` must match a backup label in hosts.yml.
+#   container: the Postgres container on that guest (exact name, no guessing)
+#   user:      role used for the dump
+#   scope:     cluster  = pg_dumpall (all databases + roles)  -> cluster_<ts>.sql
+#              database = pg_dump of `database` only            -> db-<name>_<ts>.sql
+# Values verified 2026-12-12 against live containers and the dumps on the NAS:
+# immich's dumps are full-cluster; paperless and authentik have only ever had
+# single-database dumps (their images have no `postgres` role).
+pg_targets:
+  - { label: immich, container: immich_postgres, user: postgres, scope: cluster }
+  - { label: paperless, container: paperless-db-1, user: paperless, scope: database, database: paperless }
+  - { label: authentik, container: authentik-postgresql-1, user: authentik, scope: database, database: authentik }
 
 k3s:
   server: k3s-exu                  # initial control-plane

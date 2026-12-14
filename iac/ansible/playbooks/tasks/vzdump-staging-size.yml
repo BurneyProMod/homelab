@@ -1,0 +1,44 @@
+---
+# Is there room in the vzdump tmpdir to stage the largest container here?
+# Inputs: vzdump_lxcs (pvesh /nodes/<node>/lxc), vzdump_free_bytes,
+# vzdump_tmpdir, vzdump_tmpdir_headroom_bytes.
+#
+# A running container is sized by its used space (`disk`). A stopped one may
+# report disk 0 (fixed 2026-12-12: it was then treated as empty), so it is
+# sized by its allocated root disk (`maxdisk`), an upper bound because staging
+# copies at most the used space. A container with no usable size at all stops
+# the play rather than being guessed.
+- name: Size containers for suspend-mode staging
+  ansible.builtin.set_fact:
+    vzdump_largest_bytes: >-
+      {%- set ns = namespace(m=0) -%}
+      {%- for c in vzdump_lxcs -%}
+      {%- set used = c.disk | default(0) | int -%}
+      {%- set size = used if (c.status | default('') == 'running' and used > 0) else (c.maxdisk | default(0) | int) -%}
+      {%- if size > ns.m -%}{%- set ns.m = size -%}{%- endif -%}
+      {%- endfor -%}
+      {{ ns.m }}
+    vzdump_unsized: >-
+      {%- set ns = namespace(u='') -%}
+      {%- for c in vzdump_lxcs -%}
+      {%- set used = c.disk | default(0) | int -%}
+      {%- if not (c.status | default('') == 'running' and used > 0) and (c.maxdisk | default(0) | int) <= 0 -%}
+      {%- set ns.u = ns.u ~ c.vmid ~ ' ' -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.u | trim }}
+
+- name: Refuse to guess a container's size
+  ansible.builtin.assert:
+    that: vzdump_unsized | length == 0
+    fail_msg: "Cannot determine the size of container(s) {{ vzdump_unsized }} (no used or allocated disk reported)."
+    quiet: true
+
+- name: Require room to stage the largest container
+  ansible.builtin.assert:
+    that: vzdump_free_bytes | int >= vzdump_largest_bytes | int + vzdump_tmpdir_headroom_bytes | int
+    fail_msg: >-
+      {{ vzdump_tmpdir }} has {{ (vzdump_free_bytes | int / 1024 ** 3) | round(1) }}G free; the largest
+      container here needs up to {{ (vzdump_largest_bytes | int / 1024 ** 3) | round(1) }}G, so suspend-mode
+      backups could fill the node's root disk.
+    quiet: true

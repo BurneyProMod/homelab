@@ -1,0 +1,13 @@
+---
+# Runs iac/ansible/playbooks/tasks/vzdump-staging-size.yml on localhost with
+# fixture data (tests/test_vzdump_staging.sh). No inventory, no remote hosts.
+- name: Vzdump staging size check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    vzdump_tmpdir: /var/tmp
+    vzdump_tmpdir_headroom_bytes: "{{ 5 * 1024 ** 3 }}"
+  tasks:
+    - name: Run the check
+      ansible.builtin.include_tasks: ../../iac/ansible/playbooks/tasks/vzdump-staging-size.yml

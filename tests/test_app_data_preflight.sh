@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# scripts/check-app-data-freshness.py (update preflight for app data).
+
+ORIG=("default Deployment web 1")
+SNAPS() { echo "$NAS_ROOT/backups/homelab/snapshots"; }
+point() { find "$(SNAPS)" -mindepth 1 -maxdepth 1 -name '2*' -printf '%f\n' | sort | tail -1; }
+preflight() {
+  RC=0
+  python3 "$REPO_DIR/scripts/check-app-data-freshness.py" \
+    --inventory "$REPO_DIR/tests/fixtures/preflight-hosts.yml" \
+    --backup-config "$REPO_DIR/tests/fixtures/preflight-backup.yml" "$@" > "$SANDBOX/pout.log" 2>&1 || RC=$?
+}
+backup_once() { k3s_state "${ORIG[@]}"; run_backup; }
+
+test_fresh_targets_pass_with_verify() {
+  backup_once
+  preflight --vmid 900 --vmid 902 --vmid 920 --verify
+  assert_eq "$RC" 0 "($(cat "$SANDBOX/pout.log"))"
+  assert_file_contains "$SANDBOX/pout.log" "OK          902 dbhost         postgres:dbhost"
+  assert_file_contains "$SANDBOX/pout.log" "0 problem(s)"
+}
+
+test_failed_target_blocks() {
+  k3s_state "${ORIG[@]}"
+  echo /srv/app1/ > "$SANDBOX/rsync-fail"
+  run_backup
+  preflight --vmid 900
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/pout.log" "FAILED      900 app1           guest:app1"
+}
+
+test_carried_copy_blocks() {
+  backup_once
+  python3 - "$(SNAPS)/$(point)/SNAPSHOT.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["targets"]["guest:app2"]["copy"] = "carried"; json.dump(d, open(sys.argv[1], "w"))
+PY
+  preflight --vmid 901
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/pout.log" "NOT-IN-POINT"
+}
+
+test_old_point_blocks() {
+  backup_once
+  mv "$(SNAPS)/$(point)" "$(SNAPS)/2000-01-01T000000"
+  preflight --vmid 950
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/pout.log" "STALE     recovery point 2000-01-01T000000"
+}
+
+test_guest_without_app_data_passes() {
+  backup_once
+  preflight --vmid 950
+  assert_eq "$RC" 0 "($(cat "$SANDBOX/pout.log"))"
+  assert_file_contains "$SANDBOX/pout.log" "no app-data targets"
+}
+
+test_corrupt_point_fails_verify() {
+  backup_once
+  rm "$(SNAPS)/$(point)/docker/app2/srv_app2/data.txt"
+  preflight --vmid 901 --verify
+  assert_eq "$RC" 1
+}
+
+test_no_backup_state_is_an_error() {
+  preflight --vmid 900
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/pout.log" "cannot read backup state"
+}
+
+test_unknown_vmid_is_an_error() {
+  backup_once
+  preflight --vmid 4242
+  assert_eq "$RC" 2
+}

@@ -95,7 +95,13 @@ def emit_guests_backup(d):
 
 def emit_pg_targets(d):
     for t in d.get("pg_targets", []):
-        print(f"{t['blabel']} {t['ip']}")
+        print(f"{t['blabel']} {t['ip']} {t['container']} {t['user']} {t['scope']} {t.get('database') or '-'}")
+
+def emit_backup_targets(d):
+    if "backup_targets" not in d:
+        sys.exit(4)  # stale manifest: re-render
+    for t in d["backup_targets"]:
+        print(t)
 
 def emit_standalone_backup(d):
     for s in d.get("standalone", []):
@@ -111,6 +117,7 @@ funcs = {
     "guests-all": emit_all_guests,
     "guests-backup": emit_guests_backup,
     "pg-targets": emit_pg_targets,
+    "backup-targets": emit_backup_targets,
     "standalone-backup": emit_standalone_backup,
     "nodes": emit_nodes,
     "standalone": emit_standalone,
@@ -199,28 +206,24 @@ cfg_k3s() { _cfg_py k3s; }
 # cfg_backup: "runner ssh_key runner_uid schedule"
 cfg_backup() { _cfg_py backup; }
 
+# Backup getters are strict: a reader failure is returned to the caller (no
+# grep fallback, no `|| true`), and an empty list is a valid answer. The
+# backup runner compares what it parsed with cfg_backup_targets.
+
 # cfg_guests_backup: enabled guests with backup fields, one per line:
 #   blabel ip btype bjump sources
-cfg_guests_backup() {
-  local out
-  out="$(_cfg_py guests-backup)" || true
-  [ -n "$out" ] || _cfg_die "no backup-enabled guests in hosts.yaml"
-  echo "$out"
-}
+cfg_guests_backup() { _cfg_py guests-backup || _cfg_die "cannot read guests (exit $?)"; }
 
-# cfg_pg_targets: postgres dump targets, one per line: blabel ip
-cfg_pg_targets() {
-  local out
-  out="$(_cfg_py pg-targets)" || true
-  [ -n "$out" ] || _cfg_die "no pg targets in hosts.yaml"
-  echo "$out"
-}
+# cfg_guests_strict: like cfg_guests, without the grep fallback
+cfg_guests_strict() { _cfg_py guests || _cfg_die "cannot read guests (exit $?)"; }
+
+# cfg_pg_targets: postgres dump targets, one per line:
+#   blabel ip container user scope database("-" for cluster scope)
+cfg_pg_targets() { _cfg_py pg-targets || _cfg_die "cannot read pg_targets (exit $?)"; }
 
 # cfg_standalone_backup: standalone hosts with backup fields, one per line:
 #   blabel ip ssh_user btype bjump sources
-cfg_standalone_backup() {
-  local out
-  out="$(_cfg_py standalone-backup)" || true
-  [ -n "$out" ] || _cfg_die "no backup-enabled standalone hosts in hosts.yaml"
-  echo "$out"
-}
+cfg_standalone_backup() { _cfg_py standalone-backup || _cfg_die "cannot read standalone hosts (exit $?)"; }
+
+# cfg_backup_targets: the target list rendered from the inventory
+cfg_backup_targets() { _cfg_py backup-targets || _cfg_die "no backup_targets in $HOSTS_YAML (exit $?): run make render"; }
