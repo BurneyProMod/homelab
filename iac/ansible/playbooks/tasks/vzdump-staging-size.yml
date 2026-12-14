@@ -4,7 +4,7 @@
 # vzdump_tmpdir, vzdump_tmpdir_headroom_bytes.
 #
 # A running container is sized by its used space (`disk`). A stopped one may
-# report disk 0 (fixed 2026-12-12: it was then treated as empty), so it is
+# report disk 0, which must not read as "empty", so it is
 # sized by its allocated root disk (`maxdisk`), an upper bound because staging
 # copies at most the used space. A container with no usable size at all stops
 # the play rather than being guessed.

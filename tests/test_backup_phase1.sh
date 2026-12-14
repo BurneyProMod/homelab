@@ -181,6 +181,8 @@ test_paused_source_is_frozen_not_stopped() {
   assert_eq "$(count_calls "/srv/app2/compose.yaml' stop")" 0 "stops"
   assert_eq "$(count_calls "/srv/app2/compose.yaml' start")" 0 "starts"
   assert_eq "$(count_rsync '/srv/app2/')" 1 "app2 copies"
+  assert_file_contains "$SANDBOX/out.log" "pausing /srv/app2 (web worker) for consistent snapshot"
+  assert_file_contains "$SANDBOX/out.log" "unpausing /srv/app2/compose.yaml (web worker)"
   # pause happens before the copy, unpause after it
   local p c u
   p=$(grep -n "app2/compose.yaml' pause" "$FAKE_LOG" | cut -d: -f1)

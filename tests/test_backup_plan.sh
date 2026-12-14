@@ -167,3 +167,23 @@ test_source_named_volumes_collides_for_docker() {
 test_distinct_sources_pass() {
   assert_eq "$(problems '[{"label":"a","type":"native","sources":["/etc/caddy","/var/lib/caddy","sqlite:/srv/app.db"]}]')" ""
 }
+
+test_slug_rule_agrees_in_the_planner_backup_and_restore() {
+  # The planner's collision check is only valid if backup-app-data.sh (which
+  # names the directories) and restore-app-data.sh (which reads them) slug
+  # paths exactly as it does.
+  local paths=(/etc/caddy /var/lib/caddy /home/npburney/docker/openbao /opt/x_y/z /x/y_z / /a//b /trailing/)
+  local f p want got
+  for f in backup-app-data.sh restore-app-data.sh; do
+    grep -q '^dir_slug() { echo "$1" | sed -e '"'"'s#^/##'"'"' -e '"'"'s#/#_#g'"'"'; }$' "$REPO_DIR/scripts/$f" ||
+      fail "$f: dir_slug differs from the rule tested here"
+  done
+  eval "$(grep '^dir_slug()' "$REPO_DIR/scripts/backup-app-data.sh")"
+  for p in "${paths[@]}"; do
+    want="$(python3 -c 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("p", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print(m.slug(sys.argv[2]))' "$PLAN" "$p")"
+    got="$(dir_slug "$p")"
+    assert_eq "$got" "$want" "slug of $p"
+  done
+}

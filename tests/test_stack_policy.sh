@@ -83,3 +83,30 @@ test_missing_docker_is_a_clear_error() {
   assert_file_contains "$SANDBOX/p.log" "check-policy: \`docker\` not found on PATH"
   assert_file_lacks "$SANDBOX/p.log" "Traceback"
 }
+
+test_autoheal_overrides_differ_from_shared_only_where_documented() {
+  # Two hosts override _shared/autoheal for one documented reason each
+  # (identity: watch only labelled containers, so OpenBao is never restarted;
+  # kwsdisplay: rootless Docker socket). Anything else must stay identical, so
+  # a fix to the shared file cannot silently miss a copy.
+  python3 - "$REPO_DIR/iac/docker" <<'PY' > "$SANDBOX/ah.log" 2>&1 || fail "$(cat "$SANDBOX/ah.log")"
+import sys, yaml
+from pathlib import Path
+root = Path(sys.argv[1])
+load = lambda h: yaml.safe_load((root / h / "autoheal/compose.yaml").read_text())
+shared = load("_shared")
+allowed = {
+    "identity": lambda d: d["services"]["autoheal"]["environment"].__setitem__("AUTOHEAL_CONTAINER_LABEL", "all"),
+    "kwsdisplay": lambda d: d["services"]["socket-proxy"].__setitem__(
+        "volumes", ["/var/run/docker.sock:/var/run/docker.sock:ro" if v.startswith("/run/user/1000/docker.sock:") else v
+                    for v in d["services"]["socket-proxy"]["volumes"]]),
+}
+hosts = sorted(p.parent.parent.name for p in root.glob("*/autoheal/compose.yaml") if p.parent.parent.name != "_shared")
+assert hosts == sorted(allowed), f"autoheal overrides: {hosts}; document a new one here"
+for host, undo in allowed.items():
+    doc = load(host)
+    undo(doc)
+    assert doc == shared, f"{host}/autoheal differs from _shared beyond its documented change"
+print("ok")
+PY
+}

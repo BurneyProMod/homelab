@@ -6,7 +6,7 @@
 #   bash scripts/deploy-caddy.sh                 # check: stage + validate on both
 #                                                # nodes, list what would change;
 #                                                # no live file is touched
-#   bash scripts/deploy-caddy.sh --apply         # deploy (--reload is an alias)
+#   bash scripts/deploy-caddy.sh --apply         # deploy
 #   bash scripts/deploy-caddy.sh --apply --node 101
 #
 # --apply is one operation for the pair: it holds the pair lock
@@ -37,7 +37,7 @@ ONLY=""
 usage() { sed -n '5,10p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --apply|--reload) APPLY=true ;;
+    --apply) APPLY=true ;;
     --node) ONLY="${2:-}"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
