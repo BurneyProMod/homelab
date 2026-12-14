@@ -10,6 +10,11 @@ Rules:
            image, declared in iac/docker/policy.yml), or is exempt there.
   probes   every k3s Deployment/StatefulSet container has liveness and
            readiness probes, or is exempt in iac/docker/policy.yml.
+  mounts   a Compose bind from under a guarded mount (policy.yml
+           guarded_mounts, e.g. the mergerfs pool) sets
+           bind.create_host_path: false (scripts/compose_policy.py).
+  rollout  a k3s Deployment that mounts a ReadWriteOnce PVC uses strategy
+           Recreate (scripts/k8s_policy.py).
   backup   every non-k3s guest in inventory/hosts.yml declares `backup:`
            (null = vzdump image only).
 
@@ -23,6 +28,10 @@ import sys
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from k8s_policy import rollout_violations  # noqa: E402
+from compose_policy import unguarded_binds  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 STACKS = ROOT / "iac/docker"
@@ -67,6 +76,8 @@ for compose in sorted(STACKS.glob("*/*/compose.yaml")):
     if res.returncode:
         err("stacks", f"{key}: docker compose config: {res.stderr.strip()[:200]}")
     doc = yaml.safe_load(compose.read_text())
+    for v in unguarded_binds(doc, policy.get("guarded_mounts") or []):
+        err("mounts", f"{key}/{v}")
     for name, svc in (doc.get("services") or {}).items():
         sid = f"{key}/{name}"
         if svc.get("restart") not in ("unless-stopped", "always"):
@@ -102,8 +113,14 @@ for manifest in sorted((ROOT / "iac/kubernetes/apps").glob("*.yaml")):
             if missing:
                 err("probes", f"{cid}: missing {', '.join(missing)}")
 
+k8s_docs = [d for f in sorted((ROOT / "iac/kubernetes").rglob("*.yaml"))
+            if f.name != "secrets.yaml"
+            for d in yaml.safe_load_all(f.read_text()) if d]
+for v in rollout_violations(k8s_docs):
+    err("rollout", v)
+
 if errors:
     print("\n".join(errors))
     print(f"\npolicy: {len(errors)} violation(s)")
     sys.exit(1)
-print("OK: policy (stacks, restart, health, probes, backup)")
+print("OK: policy (stacks, restart, health, probes, mounts, rollout, backup)")

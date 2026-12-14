@@ -5,32 +5,122 @@
 # and would otherwise stay down. After the window this only reports, so a
 # deliberate `pct stop` or a stop-mode vzdump is never undone.
 #
-# Skips: locked guests, HA-managed guests (HA owns them), anything while a
-# vzdump runs, and VMIDs listed one per line in /etc/homelab/autostart-ignore.
-# Writes Prometheus metrics for node-exporter's textfile collector.
+# Skips: locked guests (lock: in the guest config, CTs and VMs), HA-managed
+# guests (HA owns them), anything while a vzdump runs, and VMIDs listed one
+# per line in /etc/homelab/autostart-ignore.
+#
+# Starts nothing when the state it depends on cannot be read: pmxcfs not
+# mounted (/etc/pve), HA resources, the ignore list, the guest lists or the
+# uptime. Then it logs, publishes homelab_guest_autostart_state_unknown 1 and
+# exits 3. A guest whose config cannot be read is skipped and counted failed.
+#
+# Writes Prometheus metrics for node-exporter's textfile collector,
+# atomically (temp file + rename in the same directory).
 #
 # Usage: homelab-guest-autostart [--dry-run]
+# Exit: 0 ok, 1 a start failed or metrics could not be written, 2 usage,
+#       3 required state unknown (nothing started).
+#
+# AUTOSTART_PVE_DIR, AUTOSTART_PROM_DIR, AUTOSTART_UPTIME_FILE and
+# AUTOSTART_IGNORE exist for the offline tests.
 set -uo pipefail
 WINDOW=${AUTOSTART_WINDOW:-1800}
-IGNORE=/etc/homelab/autostart-ignore
-PROM_DIR=/var/lib/prometheus/node-exporter
-DRY=false; [ "${1:-}" = --dry-run ] && DRY=true
+PVE=${AUTOSTART_PVE_DIR:-/etc/pve}
+PROM_DIR=${AUTOSTART_PROM_DIR:-/var/lib/prometheus/node-exporter}
+UPTIME_FILE=${AUTOSTART_UPTIME_FILE:-/proc/uptime}
+IGNORE=${AUTOSTART_IGNORE:-/etc/homelab/autostart-ignore}
+TAG=homelab-guest-autostart
+
+DRY=false
+case "${1:-}" in
+  "") ;;
+  --dry-run) DRY=true ;;
+  -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "usage: $TAG [--dry-run]" >&2; exit 2 ;;
+esac
+[ $# -le 1 ] || { echo "usage: $TAG [--dry-run]" >&2; exit 2; }
+
 node=$(hostname)
-uptime_s=$(cut -d. -f1 /proc/uptime)
+stopped_onboot=0; started=0; failed=0; unknown=0
+metrics=""
+
+log() { logger -t "$TAG" "$@"; }
+
+write_metrics() {
+  $DRY && return 0
+  if [ ! -d "$PROM_DIR" ] || [ ! -w "$PROM_DIR" ]; then
+    log -p user.err "metrics directory $PROM_DIR missing or not writable"
+    echo "metrics directory $PROM_DIR missing or not writable" >&2
+    return 1
+  fi
+  local tmp
+  tmp=$(mktemp "$PROM_DIR/.homelab_autostart.XXXXXX") || { log -p user.err "cannot create a temp file in $PROM_DIR"; return 1; }
+  if {
+    echo "# HELP homelab_guest_stopped_onboot Local guest has onboot=1 but is stopped."
+    echo "# TYPE homelab_guest_stopped_onboot gauge"
+    printf '%s' "$metrics"
+    echo "# HELP homelab_guest_autostart_started Guests started by the last autostart run."
+    echo "# TYPE homelab_guest_autostart_started gauge"
+    echo "homelab_guest_autostart_started{node=\"$node\"} $started"
+    echo "# HELP homelab_guest_autostart_failed Guests the last run failed to start or could not inspect."
+    echo "# TYPE homelab_guest_autostart_failed gauge"
+    echo "homelab_guest_autostart_failed{node=\"$node\"} $failed"
+    echo "# HELP homelab_guest_autostart_state_unknown 1 if the last run started nothing because required state was unreadable."
+    echo "# TYPE homelab_guest_autostart_state_unknown gauge"
+    echo "homelab_guest_autostart_state_unknown{node=\"$node\"} $unknown"
+    echo "# HELP homelab_guest_autostart_last_run_timestamp Unix time of the last autostart run."
+    echo "# TYPE homelab_guest_autostart_last_run_timestamp gauge"
+    echo "homelab_guest_autostart_last_run_timestamp{node=\"$node\"} $(date +%s)"
+  } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$PROM_DIR/homelab_autostart.prom"; then
+    return 0
+  fi
+  rm -f -- "${tmp:?}"
+  log -p user.err "writing metrics to $PROM_DIR failed"
+  return 1
+}
+
+# Required state is unreadable: start nothing, say why, publish it.
+abort_unknown() {
+  unknown=1
+  log -p user.err "not starting anything: $*"
+  echo "state unknown: $*" >&2
+  write_metrics
+  exit 3
+}
+
+read -r uptime_raw _ < "$UPTIME_FILE" 2>/dev/null || abort_unknown "cannot read $UPTIME_FILE"
+uptime_s=${uptime_raw%%.*}
+[[ "$uptime_s" =~ ^[0-9]+$ ]] || abort_unknown "bad uptime '$uptime_raw'"
 in_window=false; [ "$uptime_s" -lt "$WINDOW" ] && in_window=true
 
-ha_ids=$(sed -nE 's/^(ct|vm): *([0-9]+).*/\2/p' /etc/pve/ha/resources.cfg 2>/dev/null)
-ignored=$(grep -oE '^[0-9]+' "$IGNORE" 2>/dev/null)
+# pmxcfs provides /etc/pve/.members; without it HA state and guest configs
+# are not authoritative (e.g. early in boot).
+[ -e "$PVE/.members" ] || abort_unknown "pmxcfs not mounted ($PVE/.members missing)"
+ha_ids=""
+if [ -e "$PVE/ha/resources.cfg" ]; then
+  ha_ids=$(sed -nE 's/^(ct|vm): *([0-9]+).*/\2/p' "$PVE/ha/resources.cfg") ||
+    abort_unknown "cannot read $PVE/ha/resources.cfg"
+fi
+ignored=""
+if [ -e "$IGNORE" ]; then
+  ignored=$(grep -oE '^[0-9]+' "$IGNORE"); [ $? -le 1 ] || abort_unknown "cannot read $IGNORE"
+fi
+ct_list=$(pct list) || abort_unknown "pct list failed"
+vm_list=$(qm list) || abort_unknown "qm list failed"
 vzdump_running=false; pgrep -x vzdump >/dev/null && vzdump_running=true
 
-stopped_onboot=0; started=0; failed=0
-metrics=""
-while read -r kind vmid name status lock; do
+while read -r kind vmid name status; do
+  [ -n "$vmid" ] || continue
   [ "$status" = stopped ] || continue
-  conf=$( [ "$kind" = lxc ] && pct config "$vmid" || qm config "$vmid" )
+  if [ "$kind" = lxc ]; then conf=$(pct config "$vmid"); else conf=$(qm config "$vmid"); fi || {
+    failed=$((failed + 1))
+    log -p user.err "$kind $vmid ($name) stopped, but its config cannot be read; not starting"
+    continue
+  }
   grep -qE '^onboot: *1' <<<"$conf" || continue
   stopped_onboot=$((stopped_onboot + 1))
   metrics+="homelab_guest_stopped_onboot{node=\"$node\",vmid=\"$vmid\",name=\"$name\"} 1"$'\n'
+  lock=$(sed -nE 's/^lock: *([^ ]+).*/\1/p' <<<"$conf")
   why=""
   grep -qx "$vmid" <<<"$ha_ids" && why="HA-managed"
   grep -qx "$vmid" <<<"$ignored" && why="in $IGNORE"
@@ -38,31 +128,24 @@ while read -r kind vmid name status lock; do
   $vzdump_running && why="vzdump running"
   $in_window || why="outside boot window (uptime ${uptime_s}s)"
   if [ -n "$why" ]; then
-    logger -t homelab-guest-autostart "$kind $vmid ($name) stopped with onboot=1; not starting: $why"
+    log "$kind $vmid ($name) stopped with onboot=1; not starting: $why"
+    $DRY && echo "not starting $kind $vmid ($name): $why"
     continue
   fi
-  logger -t homelab-guest-autostart "starting $kind $vmid ($name): onboot=1 but stopped ${uptime_s}s after boot"
+  log "starting $kind $vmid ($name): onboot=1 but stopped ${uptime_s}s after boot"
   $DRY && { echo "would start $kind $vmid ($name)"; continue; }
   if { [ "$kind" = lxc ] && pct start "$vmid"; } || { [ "$kind" = qemu ] && qm start "$vmid"; }; then
     started=$((started + 1))
   else
-    failed=$((failed + 1)); logger -t homelab-guest-autostart -p user.err "start of $kind $vmid ($name) failed"
+    failed=$((failed + 1)); log -p user.err "start of $kind $vmid ($name) failed"
   fi
 done < <(
-  pct list | awk 'NR>1 {lock=(NF==4)?$3:""; print "lxc", $1, $NF, $2, lock}'
-  qm list | awk 'NR>1 {print "qemu", $1, $2, $3, ""}'
+  # pct list: VMID Status [Lock] Name (Lock column empty when unlocked);
+  # qm list: VMID NAME STATUS ... Locks come from the configs above.
+  awk 'NR>1 {print "lxc", $1, $NF, $2}' <<<"$ct_list"
+  awk 'NR>1 {print "qemu", $1, $2, $3}' <<<"$vm_list"
 )
 
 $DRY && { echo "stopped onboot guests: $stopped_onboot (window: $in_window)"; exit 0; }
-tmp=$(mktemp "$PROM_DIR/.homelab_autostart.XXXXXX")
-{
-  echo "# HELP homelab_guest_stopped_onboot Local guest has onboot=1 but is stopped."
-  echo "# TYPE homelab_guest_stopped_onboot gauge"
-  printf '%s' "$metrics"
-  echo "# HELP homelab_guest_autostart_started Guests started by the last autostart run."
-  echo "# TYPE homelab_guest_autostart_started gauge"
-  echo "homelab_guest_autostart_started{node=\"$node\"} $started"
-  echo "homelab_guest_autostart_failed{node=\"$node\"} $failed"
-  echo "homelab_guest_autostart_last_run_timestamp{node=\"$node\"} $(date +%s)"
-} > "$tmp" && chmod 644 "$tmp" && mv "$tmp" "$PROM_DIR/homelab_autostart.prom"
+write_metrics || exit 1
 [ "$failed" -eq 0 ]

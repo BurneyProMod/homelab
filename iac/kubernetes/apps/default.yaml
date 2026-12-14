@@ -9,10 +9,7 @@ spec:
     matchLabels:
       app: changedetection
   strategy:
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
-    type: RollingUpdate
+    type: Recreate  # ReadWriteOnce volume: never two pods on it (scripts/k8s_policy.py)
   template:
     metadata:
       labels:
@@ -211,10 +208,7 @@ spec:
     matchLabels:
       app: homebox
   strategy:
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
-    type: RollingUpdate
+    type: Recreate  # ReadWriteOnce volume: never two pods on it (scripts/k8s_policy.py)
   template:
     metadata:
       labels:
@@ -275,10 +269,7 @@ spec:
     matchLabels:
       app: manyfold
   strategy:
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
-    type: RollingUpdate
+    type: Recreate  # ReadWriteOnce volume: never two pods on it (scripts/k8s_policy.py)
   template:
     metadata:
       labels:
