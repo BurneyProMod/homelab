@@ -324,7 +324,7 @@ rsync_from() { # target jump src dest
 
 # capture_owners: record uid|gid|type|relpath for every entry under srcdir.
 # The runner cannot chown on the NAS, so this manifest is the ownership record;
-# a restore must apply it on the guest (as root). No restore tool exists yet.
+# scripts/restore-app-data.sh applies and checks it (restore, drill).
 capture_owners() { # target jump srcdir destdir
   local target="$1" jump="$2" srcdir="$3" destdir="$4"
   if ! ssh_run "$target" "$jump" "cd '$srcdir' && find . -printf '%U|%G|%y|%P\\n'" > "$destdir/.owners" 2>>"$LOG_FILE"; then
@@ -462,8 +462,9 @@ backup_standalone() {
     log "== $label ($target) =="
     for src in $sources; do
       # "sqlite:/path/to/file.db" takes a consistent online snapshot with the
-      # SQLite backup API on the host, then copies the snapshot (a plain rsync of
-      # a live database can capture a torn write).
+      # SQLite backup API on the host, checks it with PRAGMA integrity_check,
+      # then copies the snapshot (a plain rsync of a live database can capture
+      # a torn write).
       if [[ "$src" == sqlite:* ]]; then
         db="${src#sqlite:}"
         dest="$base/sqlite_$(dir_slug "$db")"
@@ -471,8 +472,8 @@ backup_standalone() {
         log "  sqlite snapshot $db -> $dest"
         $DRY_RUN && continue
         mkdir -p "$dest"
-        if ! ssh_run "$target" "$jump" "mkdir -p .cache/homelab-backup && python3 -c 'import sqlite3,sys; s=sqlite3.connect(\"file:\"+sys.argv[1]+\"?mode=ro\", uri=True); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()' '$db' '$snap'" 2>>"$LOG_FILE"; then
-          warn "sqlite snapshot failed for $db"
+        if ! ssh_run "$target" "$jump" "mkdir -p .cache/homelab-backup && python3 -c 'import sqlite3,sys; s=sqlite3.connect(\"file:\"+sys.argv[1]+\"?mode=ro\", uri=True); d=sqlite3.connect(sys.argv[2]); s.backup(d); r=d.execute(\"PRAGMA integrity_check\").fetchone()[0]; d.close(); s.close(); sys.exit(0 if r==\"ok\" else \"integrity_check: \"+r)' '$db' '$snap'" 2>>"$LOG_FILE"; then
+          warn "sqlite snapshot failed (or failed PRAGMA integrity_check) for $db"
         elif ! rsync -a --no-owner --no-group -e "$(ssh_cmd "$jump")" "$target:$snap" "$dest/" 2>>"$LOG_FILE"; then
           warn "rsync of sqlite snapshot failed for $db"
         fi

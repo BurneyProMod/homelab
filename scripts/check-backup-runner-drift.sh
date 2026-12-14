@@ -104,6 +104,14 @@ else
     echo "DRIFT: cron does not use: $expected"
     DRIFT=1
   fi
+  # The monthly isolated restore drill (deploy-backup-runner.sh installs it).
+  drill="30 5 3 * * cd $TARGET_DIR && cd \"\$(pwd -P)\" && bash scripts/restore-app-data.sh drill"
+  if printf '%s\n' "$cron" | grep -Fq "$drill"; then
+    echo "OK: cron runs the restore drill"
+  else
+    echo "DRIFT: cron does not run: $drill"
+    DRIFT=1
+  fi
   if printf '%s\n' "$cron" | grep -q "/mnt/synology/homelab/repo/scripts/backup-app-data.sh"; then
     echo "DRIFT: cron still uses the NAS mirror script"
     DRIFT=1

@@ -298,6 +298,41 @@ groups:
           severity: critical
           homelab: backup
 
+      - uid: restore-test-stale
+        isPaused: true
+        title: No passed restore drill in 35 days
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: time() - homelab_restore_test_last_success_seconds > 35 * 86400
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: math
+              expression: is_number($A) || is_nan($A) || is_inf($A)
+        noDataState: OK
+        execErrState: Alerting
+        for: 1h
+        annotations:
+          summary: No passed restore drill in 35 days
+          description: >-
+            The monthly restore drill (restore-app-data.sh drill on the backup
+            runner) has not passed for 35 days, or never ran. A drill restores
+            one sampled target in isolation; a passing drill does not verify
+            every backup. See docs/runbook.md, restore drill.
+        labels:
+          severity: warning
+          homelab: backup
+
       - uid: backup-textfile-scrape-error
         isPaused: true
         title: Node-exporter textfile scrape error

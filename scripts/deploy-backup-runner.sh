@@ -46,6 +46,9 @@ import sys, yaml
 print((yaml.safe_load(sys.stdin) or {}).get("backup", {}).get("schedule", "0 4 * * *"))')"
 [[ "$SCHEDULE" =~ ^[0-9*/,-]+(\ [0-9*/,-]+){4}$ ]] || { echo "bad backup.schedule: $SCHEDULE" >&2; exit 2; }
 CRON_LINE="$SCHEDULE cd /opt/homelab/current && cd \"\$(pwd -P)\" && bash scripts/backup-app-data.sh >> /var/log/backup-app-data-cron.log 2>&1"
+# The isolated restore drill (restore-app-data.sh drill): monthly, the 3rd at
+# 05:30, after that night's backup. check-backup-runner-drift.sh expects the same.
+DRILL_LINE="30 5 3 * * cd /opt/homelab/current && cd \"\$(pwd -P)\" && bash scripts/restore-app-data.sh drill >> /var/log/restore-drill-cron.log 2>&1"
 
 # Runs as root inside the LXC, with the release tar on stdin. ROOT is unset on
 # the runner; tests point it at a sandbox tree.
@@ -67,11 +70,13 @@ release_install "\$R/opt/homelab" "$sha" "\$owner" 5
 # to remove now: the backup lock is held and cron is switched below.
 rm -rf "\$R/opt/homelab/scripts" "\$R/opt/homelab/config"
 tmp="\$(mktemp)"
-crontab -l 2>/dev/null | grep -v 'backup-app-data.sh' > "\$tmp" || true
-printf '%s\n' '$CRON_LINE' >> "\$tmp"
+crontab -l 2>/dev/null | grep -v -e 'backup-app-data.sh' -e 'restore-app-data.sh drill' > "\$tmp" || true
+printf '%s\n' '$CRON_LINE' '$DRILL_LINE' >> "\$tmp"
 crontab "\$tmp"; rm -f "\$tmp"
 crontab -l | grep -qxF '$CRON_LINE' || { echo "cron entry not in place" >&2; exit 1; }
+crontab -l | grep -qxF '$DRILL_LINE' || { echo "drill cron entry not in place" >&2; exit 1; }
 echo "cron: $CRON_LINE"
+echo "cron: $DRILL_LINE"
 EOF
 }
 

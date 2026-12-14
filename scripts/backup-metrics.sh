@@ -16,6 +16,9 @@ set -euo pipefail
 #   - kwsdisplay/Grafana configuration backups
 #   - Home Assistant backups
 #   - NAS backup storage capacity
+#   - the sampled restore drill (restore-app-data.sh drill, monthly on the
+#     runner): homelab_restore_test_* says when a drill last passed and that
+#     it sampled 1 of N targets. It is not a verification of every backup.
 #
 # Each job reports one state (homelab_backup_state{job,state} is 1 for
 # exactly one of these):
@@ -161,6 +164,16 @@ cat > "$TMP_FILE" <<EOF
 # TYPE homelab_backup_storage_free_bytes gauge
 # HELP homelab_backup_storage_total_bytes Total space on backup storage.
 # TYPE homelab_backup_storage_total_bytes gauge
+# HELP homelab_restore_test_last_success_seconds Unix timestamp of the last passed restore drill (0: none). A drill restores ONE sampled target in isolation.
+# TYPE homelab_restore_test_last_success_seconds gauge
+# HELP homelab_restore_test_last_attempt_seconds Unix timestamp of the last restore drill.
+# TYPE homelab_restore_test_last_attempt_seconds gauge
+# HELP homelab_restore_test_success 1 if the last restore drill passed.
+# TYPE homelab_restore_test_success gauge
+# HELP homelab_restore_test_sampled_targets Targets the last drill restored (of homelab_restore_test_eligible_targets).
+# TYPE homelab_restore_test_sampled_targets gauge
+# HELP homelab_restore_test_eligible_targets Targets with a copy in the recovery point the last drill used.
+# TYPE homelab_restore_test_eligible_targets gauge
 # HELP homelab_backup_collector_last_run_seconds Unix timestamp of the last collector run.
 # TYPE homelab_backup_collector_last_run_seconds gauge
 # HELP homelab_backup_collector_success 1 if the collector could read the backup evidence.
@@ -231,6 +244,30 @@ file_freshness_metrics "grafana-db" "$APP_NATIVE/kwsdisplay-config/sqlite_home_n
 # mirrored; otherwise look for .tar snapshots in common HAOS backup locations.
 HA_BACKUP_PATH="${HA_BACKUP_PATH:-$NAS_ROOT/backups/services/homeassistant}"
 file_freshness_metrics "homeassistant" "$HA_BACKUP_PATH"
+
+# ── Restore drill (sampled, isolated; restore-app-data.sh drill) ─────────────
+# Not reported when the share is missing; reported as 0 when no drill ran yet.
+DRILL_STATUS="$NAS_ROOT/backups/homelab/restore-drill.json"
+if [ "$NAS_OK" -eq 1 ]; then
+  drill="0 0 0 0 0"
+  if [ -e "$DRILL_STATUS" ]; then
+    drill="$(python3 - "$DRILL_STATUS" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(int(d.get("last_success") or 0), int(d["last_attempt"]), int(bool(d["success"])),
+      int(d.get("sampled_targets", 0)), int(d.get("eligible_targets", 0)))
+PY
+)" || { echo "WARN: cannot parse $DRILL_STATUS" >&2; drill=""; }
+  fi
+  if [ -n "$drill" ]; then
+    read -r d_ok d_try d_succ d_samp d_elig <<< "$drill"
+    metric homelab_restore_test_last_success_seconds "" "$d_ok"
+    metric homelab_restore_test_last_attempt_seconds "" "$d_try"
+    metric homelab_restore_test_success "" "$d_succ"
+    metric homelab_restore_test_sampled_targets "" "$d_samp"
+    metric homelab_restore_test_eligible_targets "" "$d_elig"
+  fi
+fi
 
 # ── NAS backup storage capacity ──────────────────────────────────────────────
 # Not reported when the share is missing (0/0 would read as "full").

@@ -122,3 +122,26 @@ test_publish_replaces_the_file_atomically() {
   assert_eq "$(stat -c %a "$SANDBOX/textfile/homelab_backup.prom")" 644
   assert_eq "$(find "$SANDBOX/textfile" -name '.homelab_backup*' | wc -l)" 0
 }
+
+drill_metric() { awk -v m="$1{" 'index($0, m) == 1 {print $2}' "$SANDBOX/textfile/homelab_backup.prom"; }
+
+test_restore_drill_metrics_say_what_was_sampled() {
+  mkdir -p "$NAS_ROOT/backups/homelab"
+  metrics
+  assert_eq "$(drill_metric homelab_restore_test_last_success_seconds)" 0 "no drill yet must read as never"
+  local now; now=$(date +%s)
+  echo "{\"last_attempt\": $now, \"last_success\": $((now - 86400 * 40)), \"success\": false, \"sampled_targets\": 1, \"eligible_targets\": 7}" \
+    > "$NAS_ROOT/backups/homelab/restore-drill.json"
+  metrics
+  assert_eq "$RC" 0
+  assert_eq "$(drill_metric homelab_restore_test_last_success_seconds)" "$((now - 86400 * 40))"
+  assert_eq "$(drill_metric homelab_restore_test_success)" 0
+  assert_eq "$(drill_metric homelab_restore_test_sampled_targets)/$(drill_metric homelab_restore_test_eligible_targets)" "1/7"
+  assert_file_contains "$SANDBOX/textfile/homelab_backup.prom" "A drill restores ONE sampled target in isolation."
+}
+
+test_restore_drill_not_reported_without_the_nas() {
+  export NAS_ROOT="$SANDBOX/not-mounted"; mkdir -p "$NAS_ROOT"
+  metrics
+  assert_file_lacks "$SANDBOX/textfile/homelab_backup.prom" "homelab_restore_test_last_success_seconds{"
+}

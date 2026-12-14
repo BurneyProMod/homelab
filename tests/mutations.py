@@ -21,6 +21,23 @@ REPO = Path(__file__).resolve().parents[1]
 
 # name: (file, exact text to find (must occur once), replacement, test files)
 MUTATIONS = {
+    "restore-inside-live-path": (
+        "scripts/restore-app-data.sh",
+        '    "${live%/}/"*) die "refusing to restore over or inside the live path $live; restore beside it and swap" ;;',
+        '    "${live%/}/") die "refusing to restore over or inside the live path $live; restore beside it and swap" ;;',
+        ["tests/test_restore.sh"]),
+    "verify-skips-sqlite": (
+        "scripts/restore-app-data.sh", '            if res != "ok":\n                problems.append(f"{name}:',
+        '            if False:\n                problems.append(f"{name}:', ["tests/test_restore.sh"]),
+    "drill-ignores-missing-paths": (
+        "scripts/restore-app-data.sh", '            problems.append(f"{target}: {rel}: {missing} of {len(rows)} path(s) in .owners not restored")',
+        "            pass", ["tests/test_restore.sh"]),
+    "drill-ignores-wrong-owner": (
+        "scripts/restore-app-data.sh", "            if (st.st_uid, st.st_gid) != (uid, gid):",
+        "            if False:", ["tests/test_restore.sh"]),
+    "drill-forgets-last-success": (
+        "scripts/restore-app-data.sh", '        "last_success": now if ok else int(prev.get("last_success") or 0),',
+        '        "last_success": now if ok else 0,', ["tests/test_restore.sh"]),
     "compose-undeclared-change-accepted": (
         "iac/ansible/roles/compose_stack/tasks/stack.yml",
         "            that: _changes.undeclared | length == 0",

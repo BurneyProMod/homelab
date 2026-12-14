@@ -180,14 +180,39 @@ bash scripts/restore-app-data.sh restore latest guest:paperless /home/npburney/d
 bash scripts/restore-app-data.sh restore latest guest:paperless /home/npburney/docker/paperless --apply
 ```
 
-Files are restored **beside** the live path (`<path>.restored-<ts>`), with
-ownership from the `.owners` manifest applied as root. To put them in use:
+Files are restored **beside** the live path (`<path>.restored-<ts>`); a
+destination that exists, or lies inside the live path, is refused. Ownership
+from the `.owners` manifest is applied (as root, or `sudo -n` for a non-root
+login) and then checked path by path; `.owners` stays there if any path
+differs. Other sources: `volume:<name>` (a docker volume, beside its
+`_data`) and `sqlite:/path/to.db` (the snapshot beside the database, then
+`PRAGMA integrity_check` on the host). To put them in use:
 stop the stack (`docker compose stop`), move the live directory aside, move
 the restored one into place, start the stack, check the app, then delete
 the old copy. Postgres: `restore latest postgres:<label> --apply` copies the
 newest dump to `/root/restore-<label>-<ts>.sql` on the database host; load it
 with `psql` into a database the app is not using yet, check it, then switch.
 k3s PVC data is restored by hand from `k8s/<node>/`.
+
+### Restore drill (monthly, isolated, one sampled target)
+
+On the 3rd of each month at 05:30 the runner runs `restore-app-data.sh
+drill`: it restores one target of the newest point (a different one each
+month) into `/var/tmp/homelab-restore-drill/` on the runner, never onto the
+host the data came from, and checks that every path in `.owners` came back
+with its owner, SQLite snapshots pass `PRAGMA integrity_check`, and Postgres
+dumps are complete pg_dump files. Dumps are not loaded (there is no isolated
+database server), and it needs room for one copy of the target. The result
+goes to `backups/homelab/restore-drill.json` and Prometheus
+(`homelab_restore_test_*`; alert `restore-test-stale` after 35 days, paused
+like the others). A drill says one sampled target was restorable from one
+point; it is not a verification of every backup, and `verify` (read-only,
+every target of a point) is not a restore. By hand:
+
+```bash
+bash scripts/restore-app-data.sh drill                       # newest point, this month's target
+bash scripts/restore-app-data.sh drill --target guest:paperless
+```
 
 ### Before updating guests
 
