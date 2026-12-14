@@ -41,9 +41,9 @@ guests:
   - { vmid: 124, node: pve-exu, name: scrutiny, ip: 192.168.1.69, type: lxc, enabled: true, role: apps, stack: "scrutiny autoheal", blabel: scrutiny, btype: docker, bjump: "-", sources: /home/npburney/docker/scrutiny }
 
 pg_targets:
-  - { blabel: immich, ip: 192.168.1.61 }
-  - { blabel: paperless, ip: 192.168.1.67 }
-  - { blabel: authentik, ip: 192.168.1.66 }
+  - { blabel: immich, ip: 192.168.1.61, container: immich_postgres, user: postgres, scope: cluster, database: "" }
+  - { blabel: paperless, ip: 192.168.1.67, container: paperless-db-1, user: paperless, scope: database, database: paperless }
+  - { blabel: authentik, ip: 192.168.1.66, container: authentik-postgresql-1, user: authentik, scope: database, database: authentik }
 
 standalone:
   - { name: burndev, ip: 192.168.1.50, ssh_user: npburney, stacks: "servarr jellyfin scrutiny-collector autoheal", blabel: burndev-media, btype: native, bjump: "-", sources: "/opt/docker/servarr/sonarr /opt/docker/servarr/radarr /opt/docker/servarr/lidarr /opt/docker/servarr/prowlarr /opt/docker/servarr/qbittorrent /opt/docker/servarr/gluetun /home/npburney/services/jellyfin" }
@@ -60,3 +60,25 @@ backup:
   ssh_key: ~/.ssh/id_ed25519_backup
   runner_uid: 100000
   schedule: 0 4 * * *
+
+# Targets backup-app-data.sh must discover (it aborts on any difference).
+backup_targets:
+  - "guest:caddy-gpu"
+  - "guest:caddy-core"
+  - "guest:identity"
+  - "guest:immich"
+  - "guest:apps"
+  - "guest:archives"
+  - "guest:files"
+  - "guest:authentik"
+  - "guest:paperless"
+  - "guest:stash"
+  - "guest:scrutiny"
+  - "standalone:burndev-media"
+  - "standalone:kwsdisplay-config"
+  - "postgres:immich"
+  - "postgres:paperless"
+  - "postgres:authentik"
+  - "k3s:k3s-core"
+  - "k3s:k3s-exu"
+  - "k3s:k3s-gpu"

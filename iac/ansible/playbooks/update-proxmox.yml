@@ -4,11 +4,18 @@
 # (scripts/check-backup-freshness.py), not the monitoring stack. Only the
 # guests selected for this run (after --limit) are checked. To override for
 # one run: -e proxmox_update_require_fresh_backup=false
+#
+# Second check: the guests' application data (app-data runner targets) must be
+# a fresh copy in a verified, recent recovery point
+# (scripts/check-app-data-freshness.py --verify). Runs on the controller,
+# which needs the NAS mounted (burndev: /mnt/syn). To override for one run:
+# -e proxmox_update_require_fresh_app_data=false
 - name: Preflight - require recent backups of the guests being updated
   hosts: proxmox_guests_running
   gather_facts: false
   vars:
     proxmox_update_require_fresh_backup: true
+    proxmox_update_require_fresh_app_data: true
     proxmox_update_backup_max_age_hours: 28
   tasks:
     - name: Check backup freshness of the selected guests
@@ -38,13 +45,46 @@
       ansible.builtin.assert:
         that: backup_freshness.rc == 0
         fail_msg: >-
-          {{ 'Cannot query the cluster for backups' if backup_freshness.rc == 2
+          {{ 'Cannot verify vzdump coverage (cluster query failed or the job selection is empty or unsupported)' if backup_freshness.rc == 2
              else 'Some guests have no backup newer than ' ~ proxmox_update_backup_max_age_hours ~ 'h' }}.
           {{ backup_freshness.stderr | default('') }} Back them up first, or pass
           -e proxmox_update_require_fresh_backup=false to override.
         quiet: true
       run_once: true
       when: proxmox_update_require_fresh_backup | bool
+
+    - name: Check app-data recovery points of the selected guests
+      ansible.builtin.command:
+        argv: >-
+          {{ ['python3', playbook_dir ~ '/../../../scripts/check-app-data-freshness.py',
+              '--verify', '--max-age-hours', proxmox_update_backup_max_age_hours | string]
+             + (ansible_play_hosts | map('extract', hostvars, 'proxmox_vmid')
+                | map('string') | map('regex_replace', '^', '--vmid=') | list) }}
+      delegate_to: localhost
+      run_once: true
+      register: app_data_freshness
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: proxmox_update_require_fresh_app_data | bool
+
+    - name: Show app-data freshness
+      ansible.builtin.debug:
+        msg: "{{ app_data_freshness.stdout_lines }}"
+      run_once: true
+      when: app_data_freshness.stdout_lines is defined
+
+    - name: Stop if any selected guest's app data lacks a fresh recovery point
+      ansible.builtin.assert:
+        that: app_data_freshness.rc == 0
+        fail_msg: >-
+          {{ 'Cannot read the app-data backup state' if app_data_freshness.rc == 2
+             else 'Some app data is not in a fresh, verified recovery point' }}.
+          {{ app_data_freshness.stderr | default('') }} Run the app-data backup first, or pass
+          -e proxmox_update_require_fresh_app_data=false to override.
+        quiet: true
+      run_once: true
+      when: proxmox_update_require_fresh_app_data | bool
       # any_errors_fatal stops the update plays below when this fails.
   any_errors_fatal: true
 

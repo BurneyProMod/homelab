@@ -19,6 +19,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_DIR/scripts/lib-paths.sh"
+INVENTORY="${INVENTORY:-$REPO_DIR/inventory/hosts.yml}"
 
 # Allow override for testing / non-burndev hosts.
 TEXTFILE_DIR="${TEXTFILE_DIR:-/var/lib/node-exporter/textfile_collector}"
@@ -44,7 +45,10 @@ metric() {
   fi
 }
 
-# Helper: count unique VMIDs in recent vzdump archives for a node.
+# Helper: vzdump coverage for a node, by VMID identity: a guest counts as
+# completed only if one of ITS archives is recent. Archives of other VMIDs
+# (removed or migrated guests) never make up for a missing one (fixed
+# 2026-12-12; this compared counts before).
 # Args: node_name backup_dir expected_vmid_list
 vzdump_metrics() {
   local node="$1" dir="$2" expected="$3"
@@ -71,13 +75,14 @@ vzdump_metrics() {
 
   completed_vmid_list="$(find "$dir" -maxdepth 1 -type f \( -name '*.tar.zst' -o -name '*.vma.zst' \) -mmin -$((THRESHOLD_DAILY / 60)) -printf '%f\n' 2>/dev/null \
     | grep -oE 'vzdump-(lxc|qemu)-[0-9]+' | sed -E 's/vzdump-(lxc|qemu)-//' | sort -u | tr '\n' ',' | sed 's/,$//' || true)"
-  completed_count="$(echo "$completed_vmid_list" | tr ',' '\n' | grep -cE '^[0-9]+$' || true)"
-  [ -n "$completed_count" ] || completed_count=0
+  completed_count="$(comm -12 \
+      <(echo "$expected" | tr ',' '\n' | grep -E '^[0-9]+$' | sort -u) \
+      <(echo "$completed_vmid_list" | tr ',' '\n' | grep -E '^[0-9]+$' | sort -u) | wc -l)"
 
   last_attempt="$latest_ts"
   if [ "$latest_ts" -gt 0 ] && [ "$((NOW_EPOCH - latest_ts))" -lt "$THRESHOLD_DAILY" ]; then
     last_success="$latest_ts"
-    if [ "$completed_count" -ge "$expected_count" ]; then
+    if [ "$completed_count" -eq "$expected_count" ]; then
       success=1
     else
       success=0
@@ -191,10 +196,9 @@ metric homelab_backup_completed_targets "job=\"app-data\"" "$app_completed"
 
 # ── Proxmox vzdump ───────────────────────────────────────────────────────────
 # Expected VMIDs per node are derived from inventory/hosts.yml.
-mapfile -t VZDUMP_NODES < <(python3 - "$REPO_DIR" <<'PY'
+mapfile -t VZDUMP_NODES < <(python3 - "$INVENTORY" <<'PY'
 import sys, yaml
-repo_dir = sys.argv[1]
-with open(f"{repo_dir}/inventory/hosts.yml") as f:
+with open(sys.argv[1]) as f:
     inv = yaml.safe_load(f)
 for node in inv.get('proxmox_cluster', {}).get('nodes', []):
     ids = []

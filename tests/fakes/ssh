@@ -14,6 +14,12 @@ echo "ssh $target $cmd" >> "$FAKE_LOG"
 S="$SANDBOX"
 
 case "$cmd" in
+  *"pvesh get "*)
+    # Answer from $SANDBOX/pvesh/<path with / as _>.json (tests/fixtures/pve.py).
+    path="$(sed -E 's/.*pvesh get ([^ ]+).*/\1/' <<< "$cmd")"
+    f="$S/pvesh/$(tr '/' '_' <<< "$path").json"
+    [ -f "$f" ] || { echo "fake pvesh: no such path $path" >&2; exit 2; }
+    cat "$f" ;;
   *"get --raw /readyz"*)
     [ -e "$S/fail-readyz" ] && exit 1
     echo ok ;;
@@ -33,6 +39,23 @@ case "$cmd" in
     else
       echo '{"items":[]}'
     fi ;;
+  *"find . -printf"*)
+    # Ownership manifest for the fake data.txt the fake rsync writes.
+    printf '0|0|d|\n1000|1000|f|data.txt\n' ;;
+  *"test ! -e "*)
+    [ -e "$S/remote-exists" ] && exit 1 ;;
+  *"docker compose -f "*" ps --services --status running"*)
+    [ -e "$S/fail-ps" ] && exit 1
+    cat "$S/compose-running" 2>/dev/null || printf 'web\nworker\n' ;;
+  *"docker compose -f "*" stop"*)
+    [ -e "$S/fail-stop" ] && exit 1 ;;
+  *"docker compose -f "*" start"*)
+    [ -e "$S/fail-start" ] && exit 1 ;;
+  *"docker exec "*" pg_dump"*)
+    [ -e "$S/fail-pg" ] && { echo "pg_dump: error: connection failed" >&2; exit 1; }
+    echo "-- PostgreSQL database cluster dump"
+    echo "CREATE TABLE t (id int);"
+    [ -e "$S/pg-truncated" ] || echo "-- PostgreSQL database cluster dump complete" ;;
   *) : ;;
 esac
 exit 0

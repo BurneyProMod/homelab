@@ -85,7 +85,7 @@ test_pods_that_do_not_stop_block_the_copy_and_are_restored() {
 
 test_killed_run_restores_workloads() {
   k3s_state "${ORIG[@]}"
-  touch "$SANDBOX/kill-on-k3s-rsync"
+  echo rancher/k3s/storage > "$SANDBOX/kill-on-rsync"
   run_backup
   assert_eq "$RC" 130 "exit code"
   assert_eq "$(k3s_replicas web)" 2
