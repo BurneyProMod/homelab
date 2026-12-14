@@ -33,3 +33,20 @@ test_host_vars_may_not_copy_login_or_address() {
   assert_file_contains "$SANDBOX/p.log" "host_vars/kwsdisplay.yml sets ansible_user; record \`ssh_user\`"
   assert_file_contains "$SANDBOX/p.log" "host_vars/kwsdisplay.yml sets ansible_host; record \`ip\`"
 }
+
+test_no_answering_node_fails_the_live_inventory() {
+  inv_copy
+  # tests/fakes/ssh answers no pvesh query here, like an unreachable cluster.
+  RC=0; python3 "$A/iac/ansible/inventory/homelab.py" --list > "$SANDBOX/inv.json" 2> "$SANDBOX/inv.err" || RC=$?
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/inv.err" "no Proxmox node answered"
+  assert_file_contains "$SANDBOX/inv.err" "HOMELAB_INVENTORY_LIVE=0 uses the recorded node and state"
+  HOMELAB_INVENTORY_LIVE=0 python3 "$A/iac/ansible/inventory/homelab.py" --list > "$SANDBOX/inv.json" || fail "offline inventory failed"
+}
+
+test_k3s_guests_come_from_the_role() {
+  inv_copy
+  sed -i 's/name: k3s-gpu/name: kube-gpu/' "$A/inventory/hosts.yml"
+  HOMELAB_INVENTORY_LIVE=0 python3 "$A/iac/ansible/inventory/homelab.py" --list > "$SANDBOX/inv.json"
+  assert_eq "$(python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))["k3s_guests"]["hosts"])))' "$SANDBOX/inv.json")" "vm-120 vm-121 vm-122"
+}

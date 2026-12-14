@@ -21,6 +21,12 @@ REPO = Path(__file__).resolve().parents[1]
 
 # name: (file, exact text to find (must occur once), replacement, test files)
 MUTATIONS = {
+    "inventory-guesses-without-cluster": (
+        "iac/ansible/inventory/homelab.py", "        if live is None:\n            raise ValueError(",
+        "        if False:\n            raise ValueError(", ["tests/test_ansible_inventory.sh"]),
+    "k3s-guests-by-name": (
+        "iac/ansible/inventory/homelab.py", '            if guest.get("role") == "k3s":',
+        '            if guest["name"].startswith("k3s-"):', ["tests/test_ansible_inventory.sh"]),
     "restore-inside-live-path": (
         "scripts/restore-app-data.sh",
         '    "${live%/}/"*) die "refusing to restore over or inside the live path $live; restore beside it and swap" ;;',

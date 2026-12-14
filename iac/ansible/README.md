@@ -89,8 +89,11 @@ that answers) where each guest really is and whether it is running. Live state
 wins, so an HA guest that moved node is reached through its current node. Any
 other difference from the records (wrong node, wrong state, unrecorded or
 missing guest) is printed as a `homelab inventory:` warning: fix the records
-rather than ignoring it. If no node answers, the recorded values are used with
-a warning. `HOMELAB_INVENTORY_LIVE=0` skips the query (used by `make validate`).
+rather than ignoring it. If no node answers, the inventory fails (and with
+`unparsed_is_failed` in ansible.cfg, so does the play): where guests run is
+then unknown. `HOMELAB_INVENTORY_LIVE=0` skips the query and uses the recorded
+values (used by `make validate`; set it yourself only knowingly). Group
+`k3s_guests` holds the guests with `role: k3s`.
 
 k3s servers (an active `k3s` service) get `roles/k3s_node_maintenance` around
 their update, one node at a time: refuse unless every node is Ready and none
