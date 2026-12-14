@@ -66,7 +66,8 @@ check form first and read its diff.
 | `make render` | `inventory/hosts.yml`, `inventory/backup.yml` | writes `config/hosts.yaml` | `make render-check` |
 | `make audit` | every host over SSH, the k3s API (read-only) | writes `audit/<date>/raw/`, `audit/latest-drift.md` (gitignored) | — |
 | `make stacks-check` | every stack host | nothing (Ansible `--check --diff`) | — |
-| `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>*.env` | that host's stack files; recreates only the services whose config changed; on a failed health check restores the old files | `make stacks-check` (all hosts) |
+| `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>*.env` | that host's stack files; `up -d`, then restarts the services that declare a changed file (`x-homelab-on-change`); refuses undeclared files; on failure restores and verifies the old files | `make stacks-check` (all hosts) |
+| `make stack-recover HOST=h STACK=s` | `/var/tmp/compose-<s>.deploy/` on the host | restores the files a failed deploy could not verifiably roll back, verifies them and the stack, drops the lock | `make stacks-check` |
 | `bash scripts/deploy-caddy.sh [--apply] [--node N]` | `config/caddy/`, `docker-caddy.env`, `config/hosts.yaml` (pair addresses) | without `--apply`: nothing. With it: files on LXC 101 then 103, reloads only what changed | the same command without `--apply` |
 | `bash scripts/deploy-backup-runner.sh [--rev R]` | `scripts/`, `config/hosts.yaml` at a commit (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current` and root's cron entry on the runner LXC (`backup.runner`); refuses (exit 75) while a backup runs | `check-backup-runner-drift.sh` |
 | `make ansible-proxmox-update` / `-nodes-update` | inventory | apt upgrades on guests / rolling node upgrade **with reboots** | the `-check` targets |
@@ -117,7 +118,7 @@ check), `/var/log/backup-app-data.log` on the runner.
 
 | Deploy | Automatic | By hand |
 |--------|-----------|---------|
-| Compose stack | a failed health check restores the previous files from `/var/tmp/compose-rollback-<stack>.tar` and brings the stack back up; the copy is dropped after success | `git revert` the change, `make deploy-stacks HOST=h STACK=s` |
+| Compose stack | any failure after the stack's lock restores the previous files from `/var/tmp/compose-<stack>.deploy/`, verifies them (sha256) and the stack's health; the lock is dropped only when that is verified | `git revert` the change, `make deploy-stacks HOST=h STACK=s`; unverified: `make stack-recover HOST=h STACK=s` |
 | Caddy pair | a node that fails validation or its health check is restored from `/root/caddy-rollback-<ts>/` and the run stops before its peer | copy `/root/caddy-rollback-<ts>/files/<name>` back to the path in its `MANIFEST`, `systemctl daemon-reload`, restart caddy and keepalived |
 | burndev root jobs | — | `sudo bash scripts/deploy-burndev-jobs.sh --apply --rev "$(cat /opt/homelab/previous)"`; every older release stays in `/opt/homelab/releases/` |
 | Backup runner | — | `bash scripts/deploy-backup-runner.sh --rev <sha>` with the sha from `/opt/homelab/previous` on the runner; older releases stay in `/opt/homelab/releases/` |

@@ -18,4 +18,7 @@ services:
     volumes:
       - ./config:/openbao/config
       - ./data:/openbao/file
+    # roles/compose_stack restarts it when config/ changes; a restart seals the
+    # vault, so unseal it afterwards (docs/runbook.md).
+    x-homelab-on-change: {restart: [config/]}
     command: ["server"]

@@ -9,6 +9,8 @@ policy_copy() { # $SANDBOX/r: the files check-policy reads
   cp -r "$REPO_DIR/scripts" "$REPO_DIR/inventory" "$REPO_DIR/config" "$P/"
   cp -r "$REPO_DIR/iac/docker" "$REPO_DIR/iac/kubernetes" "$P/iac/"
   rm -f "$P/iac/kubernetes/secrets.yaml"
+  mkdir -p "$P/iac/ansible/roles/compose_stack"
+  cp -r "$REPO_DIR/iac/ansible/roles/compose_stack/filter_plugins" "$P/iac/ansible/roles/compose_stack/"
 }
 
 fake_docker() { # only the two local, read-only calls check-policy makes
@@ -43,6 +45,24 @@ test_host_listing_a_missing_stack_fails() {
   policy
   assert_eq "$RC" 1
   assert_file_contains "$SANDBOX/p.log" "files: lists stack 'nosuchstack' in inventory/hosts.yml, but there is no iac/docker/files/nosuchstack/ or iac/docker/_shared/nosuchstack/"
+}
+
+test_undeclared_stack_file_fails() {
+  policy_copy
+  echo "x" > "$P/iac/docker/files/filebrowser/extra.conf"
+  sed -i 's|x-homelab-on-change: {restart: \[config.yaml\]}.*||' "$P/iac/docker/files/filebrowser/compose.yaml"
+  policy
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/p.log" "files/filebrowser: config.yaml changes would restart nothing"
+  assert_file_contains "$SANDBOX/p.log" "files/filebrowser: extra.conf changes would restart nothing"
+}
+
+test_malformed_declaration_fails() {
+  policy_copy
+  sed -i 's|x-homelab-on-change: {restart: \[config.yaml\]}|x-homelab-on-change: {reload: [config.yaml]}|' "$P/iac/docker/files/filebrowser/compose.yaml"
+  policy
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/p.log" "files/filebrowser/filebrowser: x-homelab-on-change must be {restart: [path, ...]}"
 }
 
 test_stale_probe_exemption_fails() {

@@ -19,3 +19,4 @@ services:
       - /srv/burntv:/srv/burntv
       - ./data:/home/filebrowser/data
       - ./config.yaml:/home/filebrowser/config.yaml:ro
+    x-homelab-on-change: {restart: [config.yaml]}  # roles/compose_stack: restart on change
