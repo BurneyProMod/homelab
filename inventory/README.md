@@ -10,7 +10,7 @@ Files are YAML and are validated by `make inventory-lint`.
 | `services.yml` | Services, where they run, endpoints, state, data class |
 | `network.yml` | Subnets, IPs, DNS, bridges, VIP |
 | `storage.yml` | Disks, pools, mounts, exports, backups |
-| `backup.yml` | Backup runner settings (merged into generated `config/hosts.yaml`) |
+| `backup.yml` | Backup runner settings (read with `hosts.yml` by `scripts/backup_plan.py`) |
 
 `hosts.yml` is also the machine source: each guest/host carries `role`,
 `stacks` (Compose stacks deployed there) and `backup` (`null` = vzdump only).

@@ -16,18 +16,16 @@ here, deployed from here, and checked against here every night.
 | `iac/hosts/` | Host files not managed by a stack (systemd units on burndev). |
 | `iac/backup/` | Cron files for burndev. |
 | `config/caddy/` | Edge Caddy + keepalived pair (deployed by `scripts/deploy-caddy.sh`). |
-| `config/hosts.yaml` | **Generated** backup runner manifest (`make render`). Do not edit. |
 | `scripts/` | Backup runner, drift checks, audit collectors, health check. |
 | `docs/` | Architecture, runbook, how-to, audits, incidents. |
 
 ## Everyday commands
 
 ```bash
-make validate                        # lint, policy, inventory, render check, k8s parse
+make validate                        # lint, policy, inventory, backup plan, k8s parse
 make audit                           # read-only live collection + drift report
 make stacks-check                    # does any Compose stack differ from the repo?
 make deploy-stacks HOST=lxc-114      # deploy one host's stacks (STACK=a,b to narrow)
-make render                          # regenerate config/hosts.yaml after inventory edits
 make backup-check                    # vzdump freshness
 ```
 

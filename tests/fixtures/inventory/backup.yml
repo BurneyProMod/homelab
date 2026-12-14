@@ -1,0 +1,6 @@
+# Test runner settings for scripts/backup_plan.py. TEST-NET only.
+pg_targets:
+  - {label: dbhost, container: db-1, user: app, scope: cluster}
+backup:
+  runner: operations
+  schedule: "0 4 * * *"

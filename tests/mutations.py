@@ -21,6 +21,30 @@ REPO = Path(__file__).resolve().parents[1]
 
 # name: (file, exact text to find (must occur once), replacement, test files)
 MUTATIONS = {
+    "backup-reader-drops-jumped-guests": (
+        "scripts/backup-app-data.sh", '  [ -n "$blabel" ] || continue\n  GUESTS+=(',
+        '  [ -n "$blabel" ] && [ "$bjump" = "-" ] || continue\n  GUESTS+=(', ["tests/test_backup_phase1.sh"]),
+    "plan-prints-empty-fields": (
+        "scripts/backup_plan.py", "        if empty is None:\n            raise PlanError(f\"{what} is empty\")\n        return empty",
+        "        if empty is None:\n            raise PlanError(f\"{what} is empty\")\n        return \"\"",
+        ["tests/test_backup_plan.sh"]),
+    "plan-allows-whitespace-in-lists": (
+        "scripts/backup_plan.py", "        if not s or any(c.isspace() for c in s):",
+        "        if not s:", ["tests/test_backup_plan.sh"]),
+    "plan-allows-duplicate-labels": (
+        "scripts/backup_plan.py", "        if r[\"label\"] in seen:\n",
+        "        if False:\n", ["tests/test_backup_plan.sh"]),
+    "plan-includes-stopped-guests": (
+        "scripts/backup_plan.py", "            if running:\n                guests.append(",
+        "            if True:\n                guests.append(", ["tests/test_backup_plan.sh"]),
+    "plan-space-separated": (
+        "scripts/backup_plan.py", '    sys.stdout.write("".join("\\t".join(row) + "\\n" for row in plan[argv[1]]))',
+        '    sys.stdout.write("".join(" ".join(row) + "\\n" for row in plan[argv[1]]))',
+        ["tests/test_backup_plan.sh"]),
+    "backup-ignores-plan-failure": (
+        "scripts/backup-app-data.sh", '  if ! __out="$(python3 "$REPO_DIR/scripts/backup_plan.py" "$2")"; then',
+        '  if ! __out="$(python3 "$REPO_DIR/scripts/backup_plan.py" "$2" || true)"; then',
+        ["tests/test_backup_phase1.sh"]),
     "inventory-guesses-without-cluster": (
         "iac/ansible/inventory/homelab.py", "        if live is None:\n            raise ValueError(",
         "        if False:\n            raise ValueError(", ["tests/test_ansible_inventory.sh"]),

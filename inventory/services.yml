@@ -496,7 +496,7 @@ services:
       PyYAML installed, hosts.yaml reconciled, standalone burndev-media added,
       k3s scale-back bug fixed. Supervised backup completed 2026-10-22 with
       9 guests, 1 standalone host, 3 postgres targets, 3 k3s nodes (18G).
-      Runner code and config/hosts.yaml are deployed to /opt/homelab/releases/<sha> on LXC 115
+      Runner code and its inventory inputs are deployed to /opt/homelab/releases/<sha> on LXC 115
       local disk; cron no longer reads the NAS mirror. Deploy with
       scripts/deploy-backup-runner.sh and check drift with
       scripts/check-backup-runner-drift.sh.

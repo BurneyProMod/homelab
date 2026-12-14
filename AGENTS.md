@@ -18,7 +18,7 @@ Operating context for coding agents working in this repository.
 |-------|--------|
 | Hosts, guests, roles, stacks, backup sources | `inventory/hosts.yml` |
 | Services, network, storage (facts) | `inventory/{services,network,storage}.yml` |
-| Backup runner settings | `inventory/backup.yml` → generated `config/hosts.yaml` |
+| Backup runner settings | `inventory/backup.yml` (read by `scripts/backup_plan.py`) |
 | Compose stacks | `iac/docker/<host>/<stack>/` (+ `_shared/`) |
 | k3s apps | `iac/kubernetes/` |
 | Edge Caddy pair | `config/caddy/` |
@@ -30,7 +30,8 @@ Live state wins when it disagrees with the repo: record it, do not hide drift.
 ## Rules
 
 - Run `make validate` after any change; it must pass before a deploy.
-- Never edit `config/hosts.yaml` by hand: edit the inventory, `make render`.
+- Backup targets come from the inventory through `scripts/backup_plan.py`;
+  there is no generated copy to keep in step.
 - Live changes go through the repo (`make deploy-stacks`, deploy scripts,
   playbooks with `--check --diff` first), never by hand on a host.
 - Grafana notifications stay off until the owner picks a destination.

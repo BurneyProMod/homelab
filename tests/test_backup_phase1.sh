@@ -26,35 +26,30 @@ test_lock_is_released_after_a_run() {
   assert_eq "$RC" 0 "second run ($(tail -3 "$SANDBOX/out.log"))"
 }
 
-# ── strict discovery ──
-use_fixture() { cp "$HOSTS_YAML" "$SANDBOX/hosts.yaml"; export HOSTS_YAML="$SANDBOX/hosts.yaml"; }
+# ── strict plan ──
+use_fixture() {
+  cp -r "$HOMELAB_INVENTORY_DIR" "$SANDBOX/inventory"
+  export HOMELAB_INVENTORY_DIR="$SANDBOX/inventory"
+}
 
-test_target_list_mismatch_aborts_before_any_work() {
+test_inventory_problem_aborts_before_any_work() {
   k3s_state "${ORIG[@]}"
   use_fixture
-  sed -i 's/^  - "guest:app1"$/  - "guest:app1"\n  - "guest:ghost"/' "$HOSTS_YAML"
+  sed -i 's/label: app2,/label: app1,/' "$HOMELAB_INVENTORY_DIR/hosts.yml"
   run_backup
   assert_eq "$RC" 1 "exit code"
-  assert_file_contains "$SANDBOX/out.log" "missing: guest:ghost"
+  assert_file_contains "$SANDBOX/out.log" "the backup plan (guests) could not be read from the inventory"
+  assert_file_contains "$SANDBOX/out.log" "duplicate backup label app1"
   assert_eq "$(count_calls 'ssh ')" 0 "ssh calls"
   assert_eq "$(count_calls 'rsync ')" 0 "rsync calls"
 }
 
-test_missing_target_list_aborts() {
+test_unparseable_inventory_aborts() {
   use_fixture
-  sed -i '/^backup_targets:/,$d' "$HOSTS_YAML"
+  echo "guests: [unclosed" >> "$HOMELAB_INVENTORY_DIR/hosts.yml"
   run_backup
   assert_eq "$RC" 1 "exit code"
-  assert_file_contains "$SANDBOX/out.log" "cfg_backup_targets failed"
-  assert_eq "$(count_calls 'ssh ')" 0 "ssh calls"
-}
-
-test_unparseable_manifest_aborts() {
-  use_fixture
-  echo "guests: [unclosed" >> "$HOSTS_YAML"
-  run_backup
-  assert_eq "$RC" 1 "exit code"
-  assert_file_contains "$SANDBOX/out.log" "failed reading"
+  assert_file_contains "$SANDBOX/out.log" "could not be read from the inventory"
   assert_eq "$(count_calls 'ssh ')" 0 "ssh calls"
 }
 
@@ -172,8 +167,8 @@ test_failed_target_keeps_its_previous_last_success() {
 # ── pause instead of stop (backup.pause; OpenBao reseals on restart) ──
 pause_app2() {
   use_fixture
-  sed -i 's|sources: "/srv/app2" }|sources: "/srv/app2", bpause: "/srv/app2" }|' "$HOSTS_YAML"
-  grep -q 'bpause: "/srv/app2"' "$HOSTS_YAML" || fail "fixture edit did not apply"
+  sed -i 's|type: docker, sources: \[/srv/app2\]}|type: docker, sources: [/srv/app2], pause: [/srv/app2]}|' "$HOMELAB_INVENTORY_DIR/hosts.yml"
+  grep -q 'pause: \[/srv/app2\]' "$HOMELAB_INVENTORY_DIR/hosts.yml" || fail "fixture edit did not apply"
 }
 
 test_paused_source_is_frozen_not_stopped() {
@@ -213,14 +208,15 @@ test_unpause_failure_is_reported() {
   assert_file_contains "$SANDBOX/out.log" "UNPAUSE FAILED for /srv/app2/compose.yaml"
 }
 
-test_render_rejects_pause_outside_sources() {
-  local d="$SANDBOX/repo"
-  mkdir -p "$d/inventory" "$d/scripts" "$d/config"
-  cp "$REPO_DIR/scripts/render-backup-config.py" "$d/scripts/"
-  cp "$REPO_DIR/inventory/backup.yml" "$d/inventory/"
-  sed 's|pause: \[/home/npburney/docker/openbao\]|pause: [/home/npburney/docker/vault]|' \
-    "$REPO_DIR/inventory/hosts.yml" > "$d/inventory/hosts.yml"
-  RC=0; python3 "$d/scripts/render-backup-config.py" --check > "$SANDBOX/r.log" 2>&1 || RC=$?
-  assert_eq "$RC" 1 "render exit"
-  assert_file_contains "$SANDBOX/r.log" "backup.pause must list docker sources of the same guest"
+test_every_planned_target_is_parsed_including_jumped_ones() {
+  # The parsed lists must equal the planner's target list; a guest behind a
+  # jump host (the Caddy LXC on the media VLAN) is one of them.
+  k3s_state "${ORIG[@]}"
+  use_fixture
+  sed -i 's|backup: {label: app1, type: native, sources: \[/srv/app1\]}|backup: {label: app1, type: native, jump: root@192.0.2.40, sources: [/srv/app1]}|' "$HOMELAB_INVENTORY_DIR/hosts.yml"
+  grep -q 'jump: root@192.0.2.40' "$HOMELAB_INVENTORY_DIR/hosts.yml" || fail "fixture edit did not apply"
+  run_backup
+  assert_eq "$RC" 0 "$(tail -5 "$SANDBOX/out.log")"
+  assert_file_lacks "$SANDBOX/out.log" "parsed targets differ"
+  assert_file_contains "$FAKE_LOG" "-J root@192.0.2.40"
 }

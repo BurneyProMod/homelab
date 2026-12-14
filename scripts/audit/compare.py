@@ -75,7 +75,6 @@ def load(p: str):
 inv = load("inventory/hosts.yml")
 KNOWN_FAILED = {f"{h['id']}:{u}" for h in inv["physical_hosts"] for u in h.get("known_failed_units", [])}
 UNMANAGED = {f"{h['id']}:{x}" for h in inv["physical_hosts"] for x in h.get("unmanaged_stacks", [])}
-backup_cfg = load("config/hosts.yaml")
 pve = sections(RAW / "pve-cluster.txt")
 resources = json.loads(pve["resources"])
 live_guests = {r["vmid"]: r for r in resources if r.get("type") in ("lxc", "qemu")}
@@ -154,29 +153,6 @@ for m in re.finditer(r"^\s*vmid\s+(\S+)", pve["jobs"], re.M):
 for vmid, live in sorted(live_guests.items()):
     if vmid not in covered:
         drift("backups", f"vzdump {vmid} {live['name']}", "(expected in a job)", "in no vzdump job")
-
-# ---- config/hosts.yaml (backup runner manifest) ---------------------------
-for g in backup_cfg["guests"]:
-    vmid = g["vmid"]
-    live = live_guests.get(vmid)
-    tag = f"{vmid} {g['name']}"
-    if not live:
-        if g.get("enabled"):
-            drift("config/hosts.yaml", tag, "enabled", "guest absent")
-        else:
-            drift("config/hosts.yaml", tag, "listed (disabled)", "guest absent: stale entry")
-        continue
-    if g["node"] != live["node"]:
-        drift("config/hosts.yaml", f"{tag} node", g["node"], live["node"])
-    ip = live_ip(configs.get(vmid, {})) if g["type"] == "lxc" else None
-    if ip and g["ip"] != ip:
-        drift("config/hosts.yaml", f"{tag} ip", g["ip"], ip)
-    if not g.get("enabled") and live["status"] == "running":
-        drift("config/hosts.yaml", f"{tag} enabled", "false (not backed up)", "running")
-inv_ids = {g["vmid"] for g in backup_cfg["guests"]}
-for vmid, live in sorted(live_guests.items()):
-    if vmid not in inv_ids:
-        drift("config/hosts.yaml", f"{vmid} {live['name']}", "absent", "present")
 
 # ---- Per-host probes -------------------------------------------------------
 containers: dict[str, list[dict]] = {}

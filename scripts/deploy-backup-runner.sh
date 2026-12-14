@@ -2,7 +2,7 @@
 # Deploy the app-data backup runner code to its LXC (backup.runner, LXC 115)
 # as an immutable, root-owned release, and point root's cron entry at it.
 #
-#   /opt/homelab/releases/<sha>/   scripts/ and config/hosts.yaml at one commit
+#   /opt/homelab/releases/<sha>/   scripts/ and inventory/{hosts,backup}.yml at one commit
 #   /opt/homelab/current           the release cron runs (scripts/lib/release.sh)
 #
 # Only committed content is shipped (git archive), never uncommitted edits.
@@ -33,15 +33,13 @@ done
 sha="$(git rev-parse --verify -q "$rev^{commit}")" || { echo "not a commit: $rev" >&2; exit 2; }
 
 # The runner LXC and its Proxmox node: backup.runner (a guest name) in
-# config/hosts.yaml, resolved through the guest list.
-# shellcheck source=scripts/lib-config.sh
-source "$REPO_DIR/scripts/lib-config.sh"
-RUNNER_NAME="$(cfg_backup | awk '{print $1}')" || exit 2
-read -r LXC_ID PVE_HOST _ <<< "$(cfg_guest_named "$RUNNER_NAME")" || exit 2
-[ -n "${LXC_ID:-}" ] && [ -n "${PVE_HOST:-}" ] || { echo "cannot resolve backup runner '$RUNNER_NAME'" >&2; exit 2; }
+# inventory/backup.yml, resolved through inventory/hosts.yml by the planner.
+runner="$(python3 "$REPO_DIR/scripts/backup_plan.py" runner)" || exit 2
+IFS=$'\t' read -r LXC_ID PVE_HOST _ _ <<< "$runner"
+[ -n "${LXC_ID:-}" ] && [ -n "${PVE_HOST:-}" ] || { echo "cannot resolve the backup runner" >&2; exit 2; }
 
-# The cron schedule is authoritative in config/hosts.yaml (of the deployed commit).
-SCHEDULE="$(git show "$sha:config/hosts.yaml" | python3 -c '
+# The cron schedule is authoritative in inventory/backup.yml of the deployed commit.
+SCHEDULE="$(git show "$sha:inventory/backup.yml" | python3 -c '
 import sys, yaml
 print((yaml.safe_load(sys.stdin) or {}).get("backup", {}).get("schedule", "0 4 * * *"))')"
 [[ "$SCHEDULE" =~ ^[0-9*/,-]+(\ [0-9*/,-]+){4}$ ]] || { echo "bad backup.schedule: $SCHEDULE" >&2; exit 2; }
@@ -83,7 +81,10 @@ EOF
 echo "== Deploying backup runner $sha to LXC $LXC_ID =="
 b64="$(remote_script | base64 -w0)"
 rc=0
-git archive --format=tar "$sha" -- scripts config/hosts.yaml \
+# What the runner reads: its scripts and the two inventory files the planner
+# needs. An older commit (a rollback) may still carry config/hosts.yaml.
+mapfile -t ship < <(git ls-tree --name-only "$sha" -- scripts inventory/hosts.yml inventory/backup.yml config/hosts.yaml)
+git archive --format=tar "$sha" -- "${ship[@]}" \
   | ssh -o ConnectTimeout=5 "root@$PVE_HOST" "pct exec $LXC_ID -- bash -c 'eval \"\$(echo $b64 | base64 -d)\"'" \
   || rc=$?
 case "$rc" in

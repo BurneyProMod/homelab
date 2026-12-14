@@ -118,7 +118,7 @@ test_apply_deploys_backup_node_first_with_per_node_keepalived() {
   is_new 101 && is_new 103 || fail "not deployed"
   grep -q "priority 100" "$(live 101 /etc/keepalived/keepalived.conf)" || fail "101 priority"
   grep -q "priority 150" "$(live 103 /etc/keepalived/keepalived.conf)" || fail "103 priority"
-  # addresses come from the inventory (tests/fixtures/hosts.yaml), not the script
+  # addresses come from the inventory (tests/fixtures/inventory-edge.yml), not the script
   grep -q "unicast_src_ip 192.0.2.40" "$(live 101 /etc/keepalived/keepalived.conf)" || fail "101 src"
   grep -A1 "unicast_peer" "$(live 101 /etc/keepalived/keepalived.conf)" | grep -q "192.0.2.42" || fail "101 peer"
   grep -q "unicast_src_ip 192.0.2.42" "$(live 103 /etc/keepalived/keepalived.conf)" || fail "103 src"
