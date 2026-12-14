@@ -51,8 +51,20 @@ MUTATIONS = {
         "    true",
         ["tests/test_backup_app_data.sh", "tests/test_backup_phase1.sh"]),
     "caddy-rollback-on-activation-failure": (
-        "scripts/lib/caddy-node.sh", 'log "FAIL: activation failed"; rollback; exit 1',
-        'log "FAIL: activation failed"; exit 1', ["tests/test_deploy_caddy.sh"]),
+        "scripts/lib/caddy-node.sh", '      log "FAIL: activation failed"; rollback\n',
+        '      log "FAIL: activation failed"; exit 1\n', ["tests/test_deploy_caddy.sh"]),
+    "caddy-rollback-on-install-failure": (
+        "scripts/lib/caddy-node.sh", "    if ! install_changed; then rollback; fi",
+        "    install_changed || exit 1", ["tests/test_deploy_caddy.sh"]),
+    "caddy-rollback-unverified": (
+        "scripts/lib/caddy-node.sh", '      cmp -s "$B/files/$name" "$R$dest" || bad+=("$dest not restored")',
+        '      true', ["tests/test_deploy_caddy.sh"]),
+    "caddy-node-lock": (
+        "scripts/lib/caddy-node.sh", '  flock -n 9 || { log "another Caddy deploy is applying on this node"; exit 75; }',
+        '  true', ["tests/test_deploy_caddy.sh"]),
+    "caddy-pair-lock": (
+        "scripts/deploy-caddy.sh", '  flock -n 8 || { echo "another Caddy pair deploy is running ($PAIR_LOCK)" >&2; exit 75; }',
+        '  true', ["tests/test_deploy_caddy.sh"]),
     "alert-rule-shape": (
         "scripts/monitoring_policy.py",
         '            if a.get("instant") is not True or a.get("range") is not False:',

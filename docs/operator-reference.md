@@ -40,7 +40,7 @@ Every check uses one convention, so "could not look" is never read as
 | 0 | clean: checked, nothing differs |
 | 1 | drift or failure found (the report says what) |
 | 2 | could not check (host unreachable, tool missing, unreadable file): result unknown |
-| 75 | busy, try later: a backup run holds the lock (`restore-app-data.sh`, `deploy-backup-runner.sh`, `deploy-burndev-jobs.sh`), or another operation holds the k3s maintenance lease (`deploy-k8s.sh`, `k3s_maintenance.py lease-acquire`) |
+| 75 | busy, try later: a backup run holds the lock (`restore-app-data.sh`, `deploy-backup-runner.sh`, `deploy-burndev-jobs.sh`), another operation holds the k3s maintenance lease (`deploy-k8s.sh`, `k3s_maintenance.py lease-acquire`), or another Caddy pair deploy runs (`deploy-caddy.sh --apply`) |
 
 Follow it: `check-caddy-drift.sh`, `check-backup-runner-drift.sh`,
 `check-k8s-drift.sh`, `check-servarr-drift.sh`, `check-policy.py` (2 = no
@@ -68,7 +68,7 @@ check form first and read its diff.
 | `make stacks-check` | every stack host | nothing (Ansible `--check --diff`) | — |
 | `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>*.env` | that host's stack files; `up -d`, then restarts the services that declare a changed file (`x-homelab-on-change`); refuses undeclared files; on failure restores and verifies the old files | `make stacks-check` (all hosts) |
 | `make stack-recover HOST=h STACK=s` | `/var/tmp/compose-<s>.deploy/` on the host | restores the files a failed deploy could not verifiably roll back, verifies them and the stack, drops the lock | `make stacks-check` |
-| `bash scripts/deploy-caddy.sh [--apply] [--node N]` | `config/caddy/`, `docker-caddy.env`, `config/hosts.yaml` (pair addresses) | without `--apply`: nothing. With it: files on LXC 101 then 103, reloads only what changed | the same command without `--apply` |
+| `bash scripts/deploy-caddy.sh [--apply] [--node N]` | `config/caddy/`, `docker-caddy.env`, `inventory/hosts.yml` (pair addresses, keepalived router_id/priority) | without `--apply`: nothing. With it: holds the pair lock (75 when busy), files on the backup node then the master, reloads only what changed | the same command without `--apply` |
 | `bash scripts/deploy-backup-runner.sh [--rev R]` | `scripts/`, `config/hosts.yaml` at a commit (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current` and root's cron entry on the runner LXC (`backup.runner`); refuses (exit 75) while a backup runs | `check-backup-runner-drift.sh` |
 | `make ansible-proxmox-update` / `-nodes-update` | inventory | apt upgrades on guests / rolling node upgrade **with reboots** | the `-check` targets |
 | `make ansible-proxmox-vzdump` | inventory | `/etc/vzdump.conf` on the nodes | `-vzdump-check` |
@@ -83,12 +83,12 @@ hide it.
 
 | Fact | Edit | Generated / consumed by | Deployed by | Drift check |
 |------|------|-------------------------|-------------|-------------|
-| Hosts, guests, IPs, nodes, roles, logins (`ssh_user`), stacks, backup sources | `inventory/hosts.yml` | Ansible inventory (`homelab.py`), `config/hosts.yaml`, Caddy pair addresses, runner location | — | `make audit`, `make validate` (semantic rules in `scripts/inventory_policy.py`) |
+| Hosts, guests, IPs, nodes, roles, logins (`ssh_user`), stacks, backup sources, keepalived roles | `inventory/hosts.yml` | Ansible inventory (`homelab.py`), `config/hosts.yaml`, Caddy pair addresses and keepalived settings, runner location | — | `make audit`, `make validate` (semantic rules in `scripts/inventory_policy.py`) |
 | Services, network, storage records | `inventory/{services,network,storage}.yml` | `network.yml public_hosts` is checked against the Caddyfile | — | `make validate` (`edge`, inventory rules) |
 | Backup runner settings | `inventory/backup.yml` | `config/hosts.yaml` (**never edit it**: `make render`) | `deploy-backup-runner.sh` | `check-backup-runner-drift.sh` |
 | Compose stacks | `iac/docker/<host>/<stack>/` (`_shared/` for all hosts) | — | `make deploy-stacks` | `make stacks-check` |
 | Stack secrets | `~/.secrets/docker-<stack>.env` / `.tmpl.env` on burndev | names listed in `.env.example` / `tmpl.env.example` (policy rule `env`) | `make deploy-stacks` | `make stacks-check` |
-| Edge Caddy + keepalived | `config/caddy/` (keepalived master/backup roles: `scripts/lib/caddy-pair.sh`) | — | `deploy-caddy.sh` | `check-caddy-drift.sh` |
+| Edge Caddy + keepalived | `config/caddy/` (`keepalived.conf.tmpl`; per-node values in `inventory/hosts.yml`) | — | `deploy-caddy.sh` | `check-caddy-drift.sh` |
 | k3s apps | `iac/kubernetes/` | — | `deploy-k8s.sh` | `check-k8s-drift.sh` |
 | Policy exceptions | `iac/docker/policy.yml` (each with a reason) | `check-policy.py`, `validate-inventory.py` | — | `make validate` |
 | Alert rules, dashboards | `iac/docker/kwsdisplay/monitoring/` | — | `make deploy-stacks HOST=kwsdisplay STACK=monitoring` | `make rules-test`, `make stacks-check` |
@@ -119,7 +119,7 @@ check), `/var/log/backup-app-data.log` on the runner.
 | Deploy | Automatic | By hand |
 |--------|-----------|---------|
 | Compose stack | any failure after the stack's lock restores the previous files from `/var/tmp/compose-<stack>.deploy/`, verifies them (sha256) and the stack's health; the lock is dropped only when that is verified | `git revert` the change, `make deploy-stacks HOST=h STACK=s`; unverified: `make stack-recover HOST=h STACK=s` |
-| Caddy pair | a node that fails validation or its health check is restored from `/root/caddy-rollback-<ts>/` and the run stops before its peer | copy `/root/caddy-rollback-<ts>/files/<name>` back to the path in its `MANIFEST`, `systemctl daemon-reload`, restart caddy and keepalived |
+| Caddy pair | a node that fails an install, activation or its health check is restored from `/root/caddy-rollback-<ts>/`, the restore is verified, and the run stops before its peer | copy `/root/caddy-rollback-<ts>/files/<name>` back to the path in its `MANIFEST`, `systemctl daemon-reload`, restart caddy and keepalived |
 | burndev root jobs | — | `sudo bash scripts/deploy-burndev-jobs.sh --apply --rev "$(cat /opt/homelab/previous)"`; every older release stays in `/opt/homelab/releases/` |
 | Backup runner | — | `bash scripts/deploy-backup-runner.sh --rev <sha>` with the sha from `/opt/homelab/previous` on the runner; older releases stay in `/opt/homelab/releases/` |
 | k3s manifests | — | `git revert`, `deploy-k8s.sh` |

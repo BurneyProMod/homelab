@@ -1,0 +1,7 @@
+# The Caddy pair as scripts/lib/caddy-pair.sh reads it from inventory/hosts.yml
+# (tests export CADDY_INVENTORY=this file). Documentation addresses only.
+guests:
+  lxc:
+    - {id: 101, name: caddy, node: pve-b, ip: 192.0.2.40, role: edge, keepalived: {router_id: Caddy101, priority: 100}}
+    - {id: 103, name: caddy, node: pve-a, ip: 192.0.2.42, role: edge, keepalived: {router_id: Caddy103, priority: 150}}
+    - {id: 115, name: operations, node: pve-a, ip: 192.0.2.65, role: ops}
