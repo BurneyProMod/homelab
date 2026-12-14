@@ -1,0 +1,6 @@
+# Test fixture for tests/. Documentation-only addresses (RFC 5737 TEST-NET-1).
+guests:
+  - { vmid: 900, node: pve-test, name: app1, ip: 192.0.2.10, type: lxc, enabled: true, role: "", stack: "", blabel: app1, btype: native, bjump: "-", sources: "/srv/app1" }
+  - { vmid: 920, node: pve-test, name: k3s-a, ip: 192.0.2.70, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
+  - { vmid: 921, node: pve-test, name: k3s-b, ip: 192.0.2.71, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }
+  - { vmid: 922, node: pve-test, name: k3s-c, ip: 192.0.2.72, type: vm, enabled: true, role: k3s, stack: "", blabel: "", btype: "", bjump: "-", sources: "" }

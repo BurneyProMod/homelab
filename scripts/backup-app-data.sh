@@ -24,13 +24,34 @@ set -euo pipefail
 # apps get a consistent snapshot. k3s PVCs are copied with workloads scaled to 0.
 #
 # Usage: bash scripts/backup-app-data.sh [--dry-run]
+#
+# Environment overrides (used by tests/; production uses the defaults):
+#   NAS_ROOT, HOSTS_YAML         see lib-paths.sh / lib-config.sh
+#   BACKUP_LOG_FILE              default /var/log/backup-app-data.log
+#   BACKUP_STATE_DIR             default ~/.local/state/homelab-backup
+#   K3S_WAIT_TIMEOUT             seconds to wait for k3s pods to stop (180)
+#   K3S_POLL_INTERVAL            seconds between those checks (5)
+
+usage() { echo "usage: bash scripts/backup-app-data.sh [--dry-run]"; }
+
+# Reject anything unknown: a mistyped --dry-run must never run a real backup.
+DRY_RUN=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY_RUN=true ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "backup-app-data: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_DIR/scripts/lib-paths.sh"
 source "$REPO_DIR/scripts/lib-config.sh"
-LOG_FILE="/var/log/backup-app-data.log"
-DRY_RUN=false
-[ "${1:-}" = "--dry-run" ] && DRY_RUN=true
+LOG_FILE="${BACKUP_LOG_FILE:-/var/log/backup-app-data.log}"
+STATE_DIR="${BACKUP_STATE_DIR:-$HOME/.local/state/homelab-backup}"
+K3S_WAIT_TIMEOUT="${K3S_WAIT_TIMEOUT:-180}"
+K3S_POLL_INTERVAL="${K3S_POLL_INTERVAL:-5}"
 
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8)
 RSYNC_SSH="ssh ${SSH_OPTS[*]}"
@@ -306,53 +327,181 @@ done
 # kube-system coredns/local-path-provisioner/metrics-server and kube-state-metrics
 # are infrastructure and must NOT be scaled). Workloads are scaled to 0 before
 # the rsync so SQLite/PVC data is consistent, then scaled back up.
+#
+# Recovery state (fixed 2026-12-12): the cluster is quiesced ONCE for all
+# nodes. Original replica counts for every namespace are read BEFORE anything
+# is scaled and persisted to $STATE_DIR/k3s-replicas.tsv. Restore happens once,
+# after every node is copied, and also from an EXIT trap if the run dies. The
+# state file is removed only after every workload is restored, so if it is
+# still there at the start of a run, a previous run left workloads scaled down.
+# Its counts are then reused instead of reading the (zero) live counts. The old
+# per-node loop re-read counts after a partial restore and could record 0 as
+# "original", and a failed read in `tools` skipped the restore of `default`.
 
-for entry in "${K3S_NODES[@]}"; do
-  IFS='|' read -r label target <<< "$entry"
-  dest="$BACKUP_ROOT/k8s/$label"
-  mkdir -p "$dest"
-  begin_target "k3s:$label"
-  log "== k3s PVCs: $label ($target) =="
-  if $DRY_RUN; then
-    continue
-  fi
-  # Record original replicas for default+tools, then scale those to 0.
-  repl_file="$(mktemp)"
-  for ns in default tools; do
-    if ! ssh "${SSH_OPTS[@]}" "$target" \
-        "sudo kubectl -n $ns get deploy,sts -o jsonpath='{range .items[*]}{.metadata.namespace}{\" \"}{.kind}{\" \"}{.metadata.name}{\" \"}{.spec.replicas}{\"\\n\"}{end}' 2>/dev/null" \
-        >> "$repl_file"; then
-      warn "could not read replica counts in $ns from $label; skipping PVC backup"
-      rm -f "$repl_file"
-      continue 2
-    fi
-    ssh "${SSH_OPTS[@]}" "$target" \
-      "sudo kubectl -n $ns scale deploy,sts --all --replicas=0 2>/dev/null" \
-      || warn "could not scale down $ns on $label; PVC backup may be inconsistent"
+K3S_NAMESPACES=(default tools)
+K3S_REPLICA_FILE="$STATE_DIR/k3s-replicas.tsv"
+K3S_CTL=""        # ssh target used for kubectl (first k3s node that answers)
+K3S_SCALED=false  # true while workloads may be below their original counts
+
+k3s_ssh() { ssh -n "${SSH_OPTS[@]}" "$K3S_CTL" "$@"; }
+
+# k3s_capture FILE: "ns kind name replicas" for every deploy/sts. Fails (and
+# writes nothing usable) if any namespace cannot be read or a line is malformed.
+k3s_capture() {
+  local out="$1" ns line
+  : > "$out"
+  for ns in "${K3S_NAMESPACES[@]}"; do
+    k3s_ssh "sudo kubectl -n $ns get deploy,sts -o jsonpath='{range .items[*]}{.metadata.namespace}{\" \"}{.kind}{\" \"}{.metadata.name}{\" \"}{.spec.replicas}{\"\\n\"}{end}'" \
+      >> "$out" 2>>"$LOG_FILE" || return 1
   done
-  if ! rsync -aHAX --no-owner --no-group --delete --rsync-path="sudo rsync" -e "ssh ${SSH_OPTS[*]}" \
-      "$target:/var/lib/rancher/k3s/storage/" "$dest/" 2>>"$LOG_FILE"; then
-    warn "k3s rsync failed for $label"
-  fi
-  # Ownership manifest (sudo runs the WHOLE command: npburney cannot cd into
-  # root-owned /var/lib/rancher/k3s/storage itself -- fixed 2026-08-13).
-  if ! ssh "${SSH_OPTS[@]}" "$target" \
-      "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
-    warn "ownership manifest failed for k3s $label"
-  fi
-  # Restore original replica counts. ssh must not read from stdin here or it
-  # will consume the rest of the replica list and only the first workload is
-  # scaled back up.
+  while read -r line; do
+    [ -z "$line" ] && continue
+    [[ "$line" =~ ^[a-z0-9.-]+\ (Deployment|StatefulSet)\ [a-z0-9.-]+\ [0-9]+$ ]] || {
+      log "  malformed replica line: $line"; return 1; }
+  done < "$out"
+}
+
+# k3s_restore: scale every recorded workload back to its original count.
+# Removes the state file only when all of them succeeded.
+k3s_restore() {
+  local ns kind name replicas rc=0
+  [ -f "$K3S_REPLICA_FILE" ] || { K3S_SCALED=false; return 0; }
   while read -r ns kind name replicas; do
     [ -z "$ns" ] && continue
     kind="$(echo "$kind" | tr '[:upper:]' '[:lower:]')"
-    if ! ssh -n "${SSH_OPTS[@]}" "$target" \
-        "sudo kubectl -n $ns scale $kind $name --replicas=$replicas 2>/dev/null"; then
-      warn "could not scale $ns/$name back to $replicas on $label"
+    if ! k3s_ssh "sudo kubectl -n $ns scale $kind $name --replicas=$replicas" >>"$LOG_FILE" 2>&1; then
+      log "  WARN: could not scale $ns/$name back to $replicas"
+      rc=1
     fi
-  done < "$repl_file"
-  rm -f "$repl_file"
-done
+  done < "$K3S_REPLICA_FILE"
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$K3S_REPLICA_FILE"
+    K3S_SCALED=false
+    log "  k3s workloads restored to original replica counts"
+  else
+    log "  WARN: k3s restore incomplete; original counts kept in $K3S_REPLICA_FILE"
+  fi
+  return "$rc"
+}
+
+# k3s_pods_remaining: number of pods still owned by a ReplicaSet/StatefulSet
+# in the quiesced namespaces. Prints nothing and fails on a read error.
+k3s_pods_remaining() {
+  local ns total=0 n
+  for ns in "${K3S_NAMESPACES[@]}"; do
+    n="$(k3s_ssh "sudo kubectl -n $ns get pods -o json" 2>>"$LOG_FILE" | python3 -c '
+import json, sys
+pods = json.load(sys.stdin)["items"]
+print(sum(1 for p in pods
+          if any(o.get("kind") in ("ReplicaSet", "StatefulSet")
+                 for o in p["metadata"].get("ownerReferences", []))))
+')" || return 1
+    [[ "$n" =~ ^[0-9]+$ ]] || return 1
+    total=$((total + n))
+  done
+  echo "$total"
+}
+
+# k3s_quiesce: capture (or recover) original counts, scale to 0, wait for the
+# pods to terminate. Returns 0 only when the PVC data is safe to copy.
+k3s_quiesce() {
+  local node tmp ns kind name replicas left waited=0
+  mkdir -p "$STATE_DIR"
+  for node in "${K3S_NODES[@]}"; do
+    K3S_CTL="${node#*|}"
+    k3s_ssh "sudo kubectl get --raw /readyz" >/dev/null 2>&1 && break
+    K3S_CTL=""
+  done
+  [ -n "$K3S_CTL" ] || { log "  WARN: no k3s node answered kubectl"; return 1; }
+
+  if [ -f "$K3S_REPLICA_FILE" ]; then
+    log "  WARN: $K3S_REPLICA_FILE exists: a previous run did not finish restoring; reusing its counts"
+  else
+    tmp="$K3S_REPLICA_FILE.tmp.$$"
+    if ! k3s_capture "$tmp"; then
+      rm -f "$tmp"
+      log "  WARN: could not read replica counts; nothing was scaled"
+      return 1
+    fi
+    mv -f "$tmp" "$K3S_REPLICA_FILE"
+  fi
+
+  K3S_SCALED=true
+  while read -r ns kind name replicas; do
+    [ -z "$ns" ] && continue
+    [ "$replicas" -eq 0 ] && continue
+    kind="$(echo "$kind" | tr '[:upper:]' '[:lower:]')"
+    if ! k3s_ssh "sudo kubectl -n $ns scale $kind $name --replicas=0" >>"$LOG_FILE" 2>&1; then
+      log "  WARN: could not scale down $ns/$name"
+      return 1
+    fi
+  done < "$K3S_REPLICA_FILE"
+
+  while :; do
+    if left="$(k3s_pods_remaining)" && [ "$left" -eq 0 ]; then
+      return 0
+    fi
+    if [ "$waited" -ge "$K3S_WAIT_TIMEOUT" ]; then
+      log "  WARN: ${left:-unknown} workload pods still present after ${K3S_WAIT_TIMEOUT}s"
+      return 1
+    fi
+    sleep "$K3S_POLL_INTERVAL"
+    waited=$((waited + K3S_POLL_INTERVAL))
+    [ "$K3S_POLL_INTERVAL" -eq 0 ] && waited=$((waited + 1))
+  done
+}
+
+# If the run dies while workloads are scaled down, bring them back.
+k3s_exit_trap() {
+  if $K3S_SCALED; then
+    log "  run ended with k3s workloads scaled down; restoring"
+    k3s_restore || true
+  fi
+}
+trap k3s_exit_trap EXIT
+trap 'exit 130' INT TERM
+
+if [ "${#K3S_NODES[@]}" -gt 0 ]; then
+  CUR_TARGET=""
+  K3S_READY=false
+  if $DRY_RUN; then
+    log "== k3s: (dry) would quiesce ${K3S_NAMESPACES[*]} once for ${#K3S_NODES[@]} nodes =="
+  else
+    log "== k3s: quiescing ${K3S_NAMESPACES[*]} =="
+    k3s_quiesce && K3S_READY=true
+  fi
+
+  for entry in "${K3S_NODES[@]}"; do
+    IFS='|' read -r label target <<< "$entry"
+    dest="$BACKUP_ROOT/k8s/$label"
+    begin_target "k3s:$label"
+    log "== k3s PVCs: $label ($target) =="
+    if $DRY_RUN; then
+      continue
+    fi
+    if ! $K3S_READY; then
+      warn "k3s workloads not quiesced; PVC backup skipped for $label"
+      continue
+    fi
+    mkdir -p "$dest"
+    if ! rsync -aHAX --no-owner --no-group --delete --rsync-path="sudo rsync" -e "ssh ${SSH_OPTS[*]}" \
+        "$target:/var/lib/rancher/k3s/storage/" "$dest/" 2>>"$LOG_FILE"; then
+      warn "k3s rsync failed for $label"
+    fi
+    # Ownership manifest (sudo runs the WHOLE command: npburney cannot cd into
+    # root-owned /var/lib/rancher/k3s/storage itself -- fixed 2026-08-13).
+    if ! ssh -n "${SSH_OPTS[@]}" "$target" \
+        "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
+      warn "ownership manifest failed for k3s $label"
+    fi
+  done
+
+  if ! $DRY_RUN && $K3S_SCALED; then
+    if ! k3s_restore; then
+      warn "k3s workloads NOT fully restored - manual intervention required (see $K3S_REPLICA_FILE)"
+    fi
+  fi
+fi
 
 if $DRY_RUN; then
   log "Dry run complete: ${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone hosts, ${#PG_TARGETS[@]} postgres targets, ${#K3S_NODES[@]} k3s nodes (nothing written)"

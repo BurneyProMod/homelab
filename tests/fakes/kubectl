@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "kubectl $*" >> "$FAKE_LOG"
+echo "BLOCKED in tests: local kubectl" >&2
+exit 99
