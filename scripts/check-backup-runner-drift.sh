@@ -14,7 +14,7 @@ source "$REPO_DIR/scripts/lib-config.sh"
 RUNNER_NAME="$(cfg_backup | awk '{print $1}')" || exit 2
 read -r LXC_ID PVE_HOST _ <<< "$(cfg_guest_named "$RUNNER_NAME")" || exit 2
 [ -n "${LXC_ID:-}" ] && [ -n "${PVE_HOST:-}" ] || { echo "cannot resolve backup runner '$RUNNER_NAME'" >&2; exit 2; }
-TARGET_DIR="/opt/homelab"
+TARGET_DIR="/opt/homelab/current"   # the release cron runs (deploy-backup-runner.sh)
 DRIFT=0
 ERROR=0
 
@@ -33,9 +33,12 @@ lxc_run() {
   ssh -o ConnectTimeout=5 "root@$PVE_HOST" "pct exec $LXC_ID -- bash -c 'echo $b64 | base64 -d | bash'"
 }
 
+# Compared with the committed HEAD: deploy-backup-runner.sh ships commits,
+# never the working tree.
+HEAD_SHA="$(git rev-parse HEAD)"
 check_file() {
   local rel="$1"
-  local local_path="$REPO_DIR/$rel"
+  local local_path="$HEAD_TREE/$rel"
   local remote_path="$TARGET_DIR/$rel"
 
   # ROOT is unset on the runner; tests point it at a sandbox tree.
@@ -70,10 +73,23 @@ check_file() {
 
 echo "== Checking LXC $LXC_ID backup runner =="
 
+if ! deployed="$(lxc_run "cat \${ROOT:-}$TARGET_DIR/REVISION")"; then
+  echo "ERROR: cannot read the deployed revision on LXC $LXC_ID"
+  ERROR=1
+elif [ "$deployed" != "$HEAD_SHA" ]; then
+  echo "DRIFT: LXC $LXC_ID runs $deployed, HEAD is $HEAD_SHA"
+  DRIFT=1
+else
+  echo "OK: LXC $LXC_ID runs HEAD ($HEAD_SHA)"
+fi
+
 # Compare the runner code and inventory. These files contain no secrets.
-for rel in scripts/*.sh scripts/*.py scripts/README.md config/hosts.yaml; do
+HEAD_TREE="$(mktemp -d)"
+trap 'rm -rf "$HEAD_TREE"' EXIT
+git archive --format=tar HEAD -- scripts config/hosts.yaml | tar -x -C "$HEAD_TREE"
+while read -r rel; do
   check_file "$rel"
-done
+done < <(git ls-tree -r --name-only HEAD -- scripts config/hosts.yaml)
 
 # Cron must use the local copy at the configured schedule and must not use the
 # NAS mirror.
@@ -81,7 +97,7 @@ if ! cron="$(lxc_run "crontab -l 2>/dev/null || true")"; then
   echo "ERROR: cannot read the crontab on LXC $LXC_ID"
   ERROR=1
 else
-  expected="$SCHEDULE bash $TARGET_DIR/scripts/backup-app-data.sh"
+  expected="$SCHEDULE cd $TARGET_DIR && cd \"\$(pwd -P)\" && bash scripts/backup-app-data.sh"
   if printf '%s\n' "$cron" | grep -Fq "$expected"; then
     echo "OK: cron uses $expected"
   else
@@ -92,6 +108,18 @@ else
     echo "DRIFT: cron still uses the NAS mirror script"
     DRIFT=1
   fi
+fi
+
+# Root runs this code: nothing in the release may be writable by anyone else.
+if ! unsafe="$(lxc_run "find \${ROOT:-}$TARGET_DIR/ ! -type l \( ! -user \${JOBS_OWNER:-root} -o -perm /022 \) -print")"; then
+  echo "ERROR: cannot check file ownership on LXC $LXC_ID"
+  ERROR=1
+elif [ -n "$unsafe" ]; then
+  echo "DRIFT: files root runs are writable by others on LXC $LXC_ID:"
+  printf '  %s\n' $unsafe
+  DRIFT=1
+else
+  echo "OK: release owned by root, not writable by others"
 fi
 
 # The local inventory must be readable and parseable by the runner.

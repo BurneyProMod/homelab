@@ -41,6 +41,15 @@ MUTATIONS = {
     "runner-zero-test-files": (
         "tests/run.sh", '[ -n "$found" ] || { broken+=("$f: defines no test_ function"); continue; }',
         '[ -n "$found" ] || continue', ["tests/test_harness.sh"]),
+    "burndev-jobs-unsafe-parent": (
+        "scripts/deploy-burndev-jobs.sh", '[ -z "$bad" ] || die "unsafe parent directories:"', 'true',
+        ["tests/test_deploy_burndev_jobs.sh"]),
+    "burndev-jobs-lock": (
+        "scripts/deploy-burndev-jobs.sh", 'flock -n 9 || die', 'true || die',
+        ["tests/test_deploy_burndev_jobs.sh"]),
+    "runner-deploy-holds-backup-lock": (
+        "scripts/deploy-backup-runner.sh", 'if ! flock -n 9; then', 'if false; then',
+        ["tests/test_deploy_backup_runner.sh"]),
     "health-check-cron-path": (
         "scripts/homelab-health-check.sh", 'export PATH="$PATH:${HEALTH_EXTRA_PATH:-/usr/local/bin}"', ":",
         ["tests/test_health_check.sh"]),

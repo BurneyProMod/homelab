@@ -1,6 +1,7 @@
 # /etc/cron.d/homelab-backup-metrics: backup freshness metrics for Prometheus
 # (scripts/backup-metrics.sh -> node-exporter textfile collector).
-# Install (one time, on burndev; replaces the untracked copy from 2026-10-22):
-#   sudo install -m 0644 iac/backup/backup-metrics.cron /etc/cron.d/homelab-backup-metrics
+# Installed by scripts/deploy-burndev-jobs.sh --apply. Runs from the root-owned
+# release in /opt/homelab, never from the user's checkout; `current` is
+# resolved once so a deploy during a run cannot mix two releases.
 # -q: a run is logged only if it printed something or failed (every 5 min).
-*/5 * * * * root cd /home/npburney/dev/homelab && NAS_ROOT=/mnt/syn bash scripts/lib/cronlog.sh -q /var/log/homelab/backup-metrics.log bash scripts/backup-metrics.sh
+*/5 * * * * root cd /opt/homelab/current && cd "$(pwd -P)" && NAS_ROOT=/mnt/syn bash scripts/lib/cronlog.sh -q /var/log/homelab/backup-metrics.log bash scripts/backup-metrics.sh
