@@ -6,7 +6,8 @@ pyrun() {
   "$REPO_DIR/iac/ansible/.venv/bin/python" -c "
 import sys; sys.path.insert(0, '$REPO_DIR/iac/ansible/roles/compose_stack/filter_plugins')
 from dotenv import dotenv
-from compose_impact import compose_impact, compose_unhealthy, compose_recreated_children
+from compose_changes import (compose_restarts, compose_declaration_errors, compose_model_changes,
+    compose_unhealthy, compose_services)
 $1" > "$SANDBOX/py.log" 2>&1 || RC=$?
 }
 
@@ -43,23 +44,40 @@ except Exception as e:
   done
 }
 
-test_impact_maps_binds_configs_secrets_and_children() {
+test_restarts_come_only_from_declarations() {
   pyrun '
-cfg = {"services": {
-  "a": {"volumes": [{"type": "bind", "source": "/stg/conf"}, {"type": "volume", "source": "data"}]},
-  "b": {"configs": [{"source": "c1"}], "secrets": ["s1"]},
-  "kid": {"network_mode": "service:a"},
-  "grand": {"network_mode": "service:kid"},
-  "abs": {"volumes": [{"type": "bind", "source": "/live/x/y"}]},
-  "out": {"volumes": [{"type": "bind", "source": "/elsewhere"}]},
-  "img": {"build": {"context": "/stg/img"}}},
-  "configs": {"c1": {"file": "/stg/c1.ini"}},
-  "secrets": {"s1": {"file": "/live/s/k"}}}
-r = compose_impact(cfg, ["conf/x", "c1.ini", "s/k", "x/y/z", "img/Dockerfile", "README"], "/stg", "/live")
-assert r["restart"] == ["a", "kid", "grand", "abs", "b"], r
-assert r["build"] == ["img"] and r["unmapped"] == ["README"], r
-r = compose_impact(cfg, ["conf/x"], "/stg", "/live", existing=["kid"])
-assert r["restart"] == ["kid"], r
+raw = {"services": {
+  "a": {"volumes": ["./conf:/c"], "x-homelab-on-change": {"restart": ["conf/", "./top.ini"]}},
+  "b": {"volumes": ["./b.ini:/b.ini"]},
+  "img": {"build": {"context": "./img"}},
+  "dot": {"build": "."},
+  "kid": {"network_mode": "service:a"}},
+  "x-homelab-no-restart": ["README.md", "docs/"]}
+r = compose_restarts(raw, ["conf/x", "top.ini", "b.ini", "img/Dockerfile", "README.md", "docs/a", "conff"])
+# b mounts b.ini but declares nothing: undeclared, not inferred. "." builds
+# from the whole directory, so with it every file counts as a build input.
+assert r == {"restart": ["a"], "build": ["dot", "img"], "undeclared": []}, r
+del raw["services"]["dot"]
+r = compose_restarts(raw, ["conf/x", "b.ini", "conff", "img/Dockerfile"])
+assert r == {"restart": ["a"], "build": ["img"], "undeclared": ["b.ini", "conff"]}, r
+assert compose_declaration_errors(raw) == []
+bad = {"services": {"a": {"x-homelab-on-change": {"reload": ["x"]}}, "b": {"x-homelab-on-change": {"restart": "x"}}},
+       "x-homelab-no-restart": "README.md"}
+assert len(compose_declaration_errors(bad)) == 3, compose_declaration_errors(bad)
+'
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/py.log")"
+}
+
+test_model_changes_name_services_never_values() {
+  pyrun '
+before = {"services": {"a": {"image": "x:1", "environment": {"K": "old-secret"}, "volumes": [{"source": "/live/c"}]},
+                       "b": {"image": "y:1"}, "gone": {"image": "z"}}}
+after = {"services": {"a": {"image": "x:1", "environment": {"K": "new-secret"}, "volumes": [{"source": "/stg/c"}]},
+                      "b": {"image": "y:2", "ports": ["1:1"]}, "new": {"image": "n"}}}
+r = compose_model_changes(before, after, "/stg", "/live")
+assert r == {"image": ["b"], "environment": ["a"], "other": ["b"], "new": ["new"], "removed": ["gone"]}, r
+assert "secret" not in repr(r)
+assert compose_model_changes({}, after)["new"] == ["a", "b", "new"]
 '
   assert_eq "$RC" 0 "$(cat "$SANDBOX/py.log")"
 }
@@ -73,12 +91,8 @@ ps = "\n".join(json.dumps(r) for r in [
   {"Service": "init", "State": "exited", "ExitCode": 0, "Health": "", "ID": "2"},
   {"Service": "db", "State": "running", "Health": "", "ID": "3"}])
 assert compose_unhealthy(ps, cfg) == ["new: no container", "web: starting"], compose_unhealthy(ps, cfg)
-assert compose_unhealthy(ps, cfg, only=["db"]) == []
 assert compose_unhealthy("[" + ps.replace("\n", ",") + "]", cfg, ignore=["web", "new"]) == []
-before = json.dumps({"Service": "p", "ID": "old"}) + "\n" + json.dumps({"Service": "c", "ID": "k"})
-after = json.dumps({"Service": "p", "ID": "new"}) + "\n" + json.dumps({"Service": "c", "ID": "k"})
-assert compose_recreated_children(before, after, {"p": ["c", "fresh"]}) == ["c"]
-assert compose_recreated_children(before, before, {"p": ["c"]}) == []
+assert compose_services(ps) == ["db", "init", "web"]
 '
   assert_eq "$RC" 0 "$(cat "$SANDBOX/py.log")"
 }

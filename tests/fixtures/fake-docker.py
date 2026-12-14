@@ -6,12 +6,16 @@ State: $SANDBOX/containers.json {service: {ID, State, Health, hash, project}}.
   compose ... config --format json     model with resolved bind/build paths
   compose -f F ps -a --format json     JSON lines from the state
   compose -f F up -d [...]             (re)creates services whose definition
-                                       changed; --build/--force-recreate SVCs
-  compose -f F restart SVC
+                                       changed (service-level x- fields do not
+                                       count, as in Compose), all with
+                                       --force-recreate, built ones with --build;
+                                       a network_mode: service:X child is
+                                       recreated with X (Compose v5.8.1)
+  compose -f F restart SVC...
   ps -a --filter label=...project=P    service names (+ $SANDBOX/orphans)
 Health: service S is "unhealthy" while any file in its project directory
 contains the text in $SANDBOX/unhealthy-S. Failures: $SANDBOX/fail-up,
-$SANDBOX/fail-restart-S.
+$SANDBOX/fail-restart-S, $SANDBOX/fail-ps (compose ps).
 """
 import hashlib, json, os, re, sys, uuid
 import yaml
@@ -61,7 +65,7 @@ def model(path, project_dir, project=None):
     absd = lambda p: os.path.normpath(os.path.join(project_dir, p))
     out = {"name": project or doc.get("name") or os.path.basename(project_dir), "services": {}}
     for name, svc in (doc.get("services") or {}).items():
-        svc = dict(svc or {})
+        svc = {k: v for k, v in (svc or {}).items() if not k.startswith("x-")}
         vols = []
         for v in svc.get("volumes") or []:
             src, dst = v.split(":")[:2]
@@ -102,7 +106,7 @@ def health(name, project_dir):
 
 args = sys.argv[1:]
 if args[:1] == ["ps"]:
-    proj = next(a.split("=", 1)[1] for a in args if a.startswith("label=com.docker.compose.project="))
+    proj = next(a.rsplit("=", 1)[1] for a in args if a.startswith("label=com.docker.compose.project="))
     for name, c in load_state().items():
         if c["project"] == proj:
             print(name)
@@ -136,6 +140,8 @@ m = model(compose_file, project_dir)
 st = load_state()
 
 if cmd == "ps":
+    if os.path.exists(os.path.join(S, "fail-ps")):
+        sys.exit("Cannot connect to the Docker daemon")
     for name, c in st.items():
         if c["project"] == m["name"] and name in m["services"]:
             print(json.dumps({"Service": name, "ID": c["ID"], "State": c["State"],
@@ -146,14 +152,22 @@ if cmd == "up":
     if os.path.exists(os.path.join(S, "fail-up")):
         sys.exit("Error response from daemon: failed to create container")
     targets = [a for a in rest if not a.startswith("-")]
-    force = "--force-recreate" in rest or "--build" in rest
+    recreated = set()
     for name, svc in m["services"].items():
         if targets and name not in targets:
             continue
         h = svc_hash(svc)
         c = st.get(name)
+        force = "--force-recreate" in rest or ("--build" in rest and "build" in svc)
         if c is None or c["hash"] != h or force:
-            st[name] = {"ID": uuid.uuid4().hex[:12], "State": "running", "hash": h, "project": m["name"]}
+            recreated.add(name)
+    for name, svc in m["services"].items():
+        parent = str(svc.get("network_mode", ""))
+        if parent.startswith("service:") and parent.split(":", 1)[1] in recreated:
+            recreated.add(name)
+    for name in recreated:
+        st[name] = {"ID": uuid.uuid4().hex[:12], "State": "running",
+                    "hash": svc_hash(m["services"][name]), "project": m["name"]}
     if "--remove-orphans" in rest and os.path.exists(os.path.join(S, "orphans")):
         os.remove(os.path.join(S, "orphans"))
     save_state(st)

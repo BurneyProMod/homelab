@@ -21,6 +21,30 @@ REPO = Path(__file__).resolve().parents[1]
 
 # name: (file, exact text to find (must occur once), replacement, test files)
 MUTATIONS = {
+    "compose-undeclared-change-accepted": (
+        "iac/ansible/roles/compose_stack/tasks/stack.yml",
+        "            that: _changes.undeclared | length == 0",
+        "            that: true", ["tests/test_compose_stack.sh"]),
+    "compose-lock-ignored": (
+        "iac/ansible/roles/compose_stack/tasks/stack.yml",
+        "        that: not _pre.results[2].stat.exists",
+        "        that: true", ["tests/test_compose_stack.sh"]),
+    "compose-unverified-rollback-releases-lock": (
+        "iac/ansible/roles/compose_stack/tasks/restore.yml",
+        '    _rollback_ok: "{{ _restore.rc == 3 or _bad | length == 0 }}"',
+        '    _rollback_ok: "{{ true }}"', ["tests/test_compose_stack.sh"]),
+    "compose-ps-failure-ignored": (
+        "iac/ansible/roles/compose_stack/tasks/stack.yml",
+        "      failed_when: _ps_before.rc != 0 and _pre.results[1].stat.exists",
+        "      failed_when: false", ["tests/test_compose_stack.sh"]),
+    "compose-restart-skipped": (
+        "iac/ansible/roles/compose_stack/tasks/stack.yml",
+        "              when: _changes.restart | length > 0\n",
+        "              when: false\n", ["tests/test_compose_stack.sh"]),
+    "stack-policy-undeclared-files": (
+        "scripts/check-policy.py",
+        '    for v in compose_restarts(doc, stack_files(compose.parent))["undeclared"]:',
+        '    for v in []:', ["tests/test_stack_policy.sh"]),
     "k3s-restore-on-exit": (
         "scripts/backup-app-data.sh",
         '    k3s_finish || log "  WARN: k3s restore incomplete - run: bash scripts/backup-app-data.sh --k3s-recover"',

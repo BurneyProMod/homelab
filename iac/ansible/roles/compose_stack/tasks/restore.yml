@@ -1,0 +1,101 @@
+---
+# Put back the files a deploy replaced, prove it, and bring the stack back up.
+# Used by the deploy's rescue and by recovery (make stack-recover). Reads the
+# deploy's lock directory {{ _lock }}:
+#   files.tar        the managed files as they were before the deploy
+#   manifest.sha256  their checksums; the restore must match it
+#   created          files the deploy added (removed again)
+#   changes.json     {"restart": [...], "build": [...]} what the deploy touched
+# Sets _rollback_ok and _rollback_report. The lock is removed only when the
+# rollback is verified, so a stack whose rollback failed cannot be deployed
+# over until someone recovers it.
+- name: "{{ stack }}: restore the previous files"
+  ansible.builtin.command:
+    argv: [sh, -c, "{{ _restore_sh }}", sh, "{{ _lock }}"]
+    chdir: "{{ _live_dir }}"
+  vars:
+    _restore_sh: |
+      set -eu
+      lk="$1"
+      [ -f "$lk/files.tar" ] || { echo "no previous files (first deploy)"; exit 3; }
+      tar -xpf "$lk/files.tar"
+      while IFS= read -r f; do [ -n "$f" ] && rm -f -- "./$f"; done < "$lk/created"
+      if [ -s "$lk/manifest.sha256" ]; then
+        sha256sum -c "$lk/manifest.sha256" > "$lk/verify.log" 2>&1 || { grep -v ': OK$' "$lk/verify.log"; exit 1; }
+      fi
+      while IFS= read -r f; do
+        if [ -n "$f" ] && [ -e "./$f" ]; then echo "still present: $f"; exit 1; fi
+      done < "$lk/created"
+      echo "previous files restored and checksums verified"
+  register: _restore
+  changed_when: _restore.rc == 0
+  failed_when: false
+
+- name: "{{ stack }}: what the failed deploy touched"
+  ansible.builtin.slurp:
+    src: "{{ _lock }}/changes.json"
+  register: _touched_raw
+  failed_when: false
+
+- name: "{{ stack }}: restored compose file"
+  ansible.builtin.slurp:
+    src: "{{ _live_path }}"
+  register: _restored_compose_raw
+  when: _restore.rc == 0
+
+- name: "{{ stack }}: rollback facts"
+  ansible.builtin.set_fact:
+    _touched: >-
+      {{ (_touched_raw.content | b64decode | from_json) if _touched_raw.content is defined
+         else {'restart': [], 'build': []} }}
+    _restored_cfg: "{{ (_restored_compose_raw.content | b64decode | from_yaml) if _restore.rc == 0 else {} }}"
+
+- name: "{{ stack }}: bring the previous configuration back up"
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose', '-f', _live_path, 'up', '-d'] + (['--build'] if _touched.build else []) }}"
+  register: _reup
+  changed_when: true
+  failed_when: false
+  when: _restore.rc == 0
+
+- name: "{{ stack }}: restart what the failed deploy restarted, so it reads the old files"
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose', '-f', _live_path, 'restart'] + _touched.restart }}"
+  register: _rerestart
+  changed_when: true
+  failed_when: false
+  when: _restore.rc == 0 and _touched.restart | length > 0
+
+- name: "{{ stack }}: verify the previous configuration is healthy again"
+  ansible.builtin.command:
+    argv: [docker, compose, -f, "{{ _live_path }}", ps, -a, --format, json]
+  register: _reverify
+  changed_when: false
+  failed_when: false
+  until: >-
+    _reverify.rc == 0
+    and (_reverify.stdout | compose_unhealthy(_restored_cfg, _rollback_ignore | default([]))) | length == 0
+  retries: "{{ (compose_stack_verify_timeout | int / compose_stack_verify_delay | int) | round(0, 'ceil') | int }}"
+  delay: "{{ compose_stack_verify_delay | int }}"
+  when: _restore.rc == 0 and _reup.rc | default(1) == 0
+
+- name: "{{ stack }}: rollback result"
+  ansible.builtin.set_fact:
+    _rollback_ok: "{{ _restore.rc == 3 or _bad | length == 0 }}"
+    _rollback_report: >-
+      {{ 'first deploy, nothing to restore; the new files stay in place' if _restore.rc == 3
+         else (_bad | join('; ') if _bad else 'previous files restored (checksums verified), stack up and healthy') }}
+  vars:
+    _bad: >-
+      {{ ([] if _restore.rc == 0 else ['restore FAILED: ' ~ (_restore.stdout_lines + _restore.stderr_lines) | join(' / ')])
+         + ([] if _restore.rc != 0 or _reup.rc | default(1) == 0 else ['up -d FAILED'])
+         + ([] if _rerestart.rc | default(0) == 0 else ['restart FAILED'])
+         + ([] if _restore.rc != 0 or _reup.rc | default(1) != 0
+                  or (_reverify.stdout | default('') | compose_unhealthy(_restored_cfg, _rollback_ignore | default([]))) | length == 0
+            else ['still unhealthy: ' ~ (_reverify.stdout | default('') | compose_unhealthy(_restored_cfg, _rollback_ignore | default([]))) | join(', ')]) }}
+
+- name: "{{ stack }}: release the lock after a verified rollback"
+  ansible.builtin.file:
+    path: "{{ _lock }}"
+    state: absent
+  when: _rollback_ok | bool

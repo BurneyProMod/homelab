@@ -35,6 +35,9 @@ Rules:
            with their upstream, the auth Caddy enforces and the auth the app
            asks for; every site is LAN/WireGuard-gated unless declared public
            (scripts/edge_policy.py).
+  changes  every file a stack deploys besides compose.yaml is declared:
+           a service's x-homelab-on-change restart list, a build context, or
+           x-homelab-no-restart (roles/compose_stack/filter_plugins/compose_changes.py).
   backup   every non-k3s guest in inventory/hosts.yml declares `backup:`
            (null = vzdump image only).
 
@@ -51,6 +54,8 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parent.parent / "iac/ansible/roles/compose_stack/filter_plugins"))
+from compose_changes import compose_declaration_errors, compose_restarts  # noqa: E402
 from k8s_policy import manifest_violations, rollout_violations  # noqa: E402
 from compose_policy import (autoheal_violations, config_file_credentials,  # noqa: E402
                             docker_socket_violations, env_example_violations,
@@ -113,6 +118,17 @@ for entry in sorted(listed):
 
 require_compose()
 
+def stack_files(stack_dir: Path) -> list[str]:
+    """What roles/compose_stack deploys besides compose.yaml (.j2 as rendered)."""
+    skip = {"compose.yaml", "live-path", ".env.example", "tmpl.env.example"}
+    out = []
+    for f in sorted(stack_dir.rglob("*")):
+        if f.is_file() and f.name not in skip and "__pycache__" not in f.parts:
+            rel = f.relative_to(stack_dir).as_posix()
+            out.append(rel[:-3] if rel.endswith(".j2") else rel)
+    return out
+
+
 used_exemptions: set[str] = set()
 for compose in sorted(STACKS.glob("*/*/compose.yaml")):
     key = f"{compose.parent.parent.name}/{compose.parent.name}"
@@ -137,6 +153,10 @@ for compose in sorted(STACKS.glob("*/*/compose.yaml")):
         err("socket", f"{key}/{v}")
     for v in env_example_violations(compose.parent):
         err("env", f"{key}: {v}")
+    for v in compose_declaration_errors(doc):
+        err("changes", f"{key}/{v}")
+    for v in compose_restarts(doc, stack_files(compose.parent))["undeclared"]:
+        err("changes", f"{key}: {v} changes would restart nothing (declare it, see the changes rule)")
     for name, svc in (doc.get("services") or {}).items():
         sid = f"{key}/{name}"
         if svc.get("restart") not in ("unless-stopped", "always"):
@@ -227,4 +247,4 @@ if errors:
     print("\n".join(errors))
     print(f"\npolicy: {len(errors)} violation(s)")
     sys.exit(1)
-print("OK: policy (stacks, restart, health, probes, mounts, secrets, socket, env, autoheal, rollout, monitoring, edge, backup)")
+print("OK: policy (stacks, restart, health, probes, mounts, secrets, socket, env, changes, autoheal, rollout, monitoring, edge, backup)")

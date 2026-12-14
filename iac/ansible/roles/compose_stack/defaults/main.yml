@@ -15,10 +15,15 @@ compose_stack_only: ""
 # Remove containers of services no longer in compose.yaml (`up --remove-orphans`).
 # Off by default: orphans are only reported in the plan.
 compose_stack_remove_orphans: false
-# After activation, wait up to this long for affected containers to be running
-# and healthy; otherwise restore the previous files and bring the stack back up.
+# After activation, wait up to this long for the stack's containers to be
+# running and healthy; otherwise restore the previous files and bring the
+# stack back up.
 compose_stack_verify_timeout: 180
 compose_stack_verify_delay: 5
-# Where the pre-deploy copy of the managed files (incl. .env, mode 0600) is
-# kept during a deploy; removed after success, kept after a failure.
+# Where compose-<stack>.deploy/ lives while a deploy runs: the stack's lock and
+# the run's rollback copy (managed files incl. .env, sha256 manifest, mode
+# 0700). Removed after success and after a verified rollback; kept when the
+# rollback could not be verified, which blocks deploys until recovery.
 compose_stack_rollback_dir: /var/tmp
+# Restore a stack from a lock a failed rollback left (make stack-recover).
+compose_stack_recover: false

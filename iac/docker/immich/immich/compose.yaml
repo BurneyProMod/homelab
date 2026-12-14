@@ -72,5 +72,8 @@ services:
     healthcheck:
       disable: false
 
+# Upstream's hardware-acceleration file; no service extends it today.
+x-homelab-no-restart: [hwaccel.ml.yml]
+
 volumes:
   model-cache:

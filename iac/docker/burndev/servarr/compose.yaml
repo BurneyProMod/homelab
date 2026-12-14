@@ -157,6 +157,9 @@ services:
     depends_on:
       gluetun:
         condition: service_healthy
+        # `docker compose restart gluetun` restarts qBittorrent too, back into
+        # gluetun's new namespace (Compose recreates it with gluetun anyway).
+        restart: true
     environment:
       - PUID=1000
       - PGID=1000

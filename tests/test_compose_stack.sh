@@ -14,19 +14,23 @@ services:
   web:
     image: nginx:1
     volumes: ["./conf/nested:/etc/web"]
+    x-homelab-on-change: {restart: [conf/]}
   gluetun:
     image: gluetun:1
     volumes: ["./vpn:/gluetun"]
     environment:
       KEY: "${VPN_KEY:?set VPN_KEY}"
     secrets: [wgkey]
+    x-homelab-on-change: {restart: [vpn/, secret/wg.key]}
   qbit:
     image: qbit:1
     network_mode: "service:gluetun"
+    depends_on: {gluetun: {condition: service_started, restart: true}}
   proxy:
     build: {context: ./proxy}
 secrets:
   wgkey: {file: ./secret/wg.key}
+x-homelab-no-restart: [README.md]
 YML
   echo "listen 80;" > "$r/conf/nested/web.conf"
   echo "[Interface]" > "$r/vpn/wg.conf"
@@ -51,6 +55,9 @@ play() {
 }
 deployed() { stack_setup; mkdir -p "$SANDBOX/tmp"; play; assert_eq "$RC" 0 "first deploy ($(tail -30 "$SANDBOX/play.log"))"; : > "$FAKE_LOG"; }
 docker_calls() { grep -E "^docker compose -f [^ ]+ (up|restart)" "$FAKE_LOG" | sed -E 's/^docker compose -f [^ ]+ //' || true; }
+LOCK() { echo "$SANDBOX/rb/compose-app.deploy"; }
+no_lock_left() { [ ! -e "$(LOCK)" ] || fail "lock left: $(ls "$(LOCK)")"; }
+ids() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join(k+"="+d[k]["ID"] for k in sorted(d)))' "$SANDBOX/containers.json"; }
 no_stage_left() { [ -z "$(find "$SANDBOX/tmp" -maxdepth 1 -name 'compose-app-*')" ] || fail "stage dir left"; }
 
 test_first_deploy_creates_nested_dirs_and_starts_the_stack() {
@@ -61,6 +68,7 @@ test_first_deploy_creates_nested_dirs_and_starts_the_stack() {
   assert_eq "$(stat -c %a "$(LIVE)/.env")" 600
   assert_eq "$(docker_calls)" "up -d"
   no_stage_left
+  no_lock_left
 }
 
 test_check_mode_validates_the_candidate_and_changes_nothing() {
@@ -68,8 +76,9 @@ test_check_mode_validates_the_candidate_and_changes_nothing() {
   echo "listen 81;" > "$(REPO)/conf/nested/web.conf"
   play --check --diff
   assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
-  assert_file_contains "$SANDBOX/play.log" "restart: web"
+  assert_file_contains "$SANDBOX/play.log" "restart (x-homelab-on-change): web"
   assert_eq "$(cat "$(LIVE)/conf/nested/web.conf")" "listen 80;"
+  no_lock_left
   assert_eq "$(docker_calls)" ""
   assert_file_contains "$FAKE_LOG" "--project-directory $SANDBOX/tmp/compose-app-"
   no_stage_left
@@ -96,46 +105,88 @@ test_candidate_is_validated_with_its_own_env() {
   assert_file_contains "$(LIVE)/.env" "VPN_KEY=sekrit"
 }
 
-test_config_change_restarts_only_the_mounting_service() {
+test_config_change_restarts_only_the_declared_service() {
   deployed
+  local before; before="$(ids)"
   echo "listen 81;" > "$(REPO)/conf/nested/web.conf"
   play
   assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
-  assert_eq "$(docker_calls)" "restart web"
-  [ ! -e "$SANDBOX/rb/compose-rollback-app.tar" ] || fail "rollback copy not removed after success"
+  assert_eq "$(docker_calls | tr '\n' '|')" "up -d|restart web|"
+  assert_eq "$(ids)" "$before" "a config-only change must not recreate containers"
+  no_lock_left
 }
 
-test_gluetun_config_restarts_gluetun_then_qbit() {
+# qbit follows gluetun's restart through depends_on restart: true, which
+# Compose does itself (tests/integration/compose.sh shows it).
+test_gluetun_config_restarts_gluetun() {
   deployed
   echo "PrivateKey = x" >> "$(REPO)/vpn/wg.conf"
   play
   assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
-  assert_eq "$(docker_calls | tr '\n' '|')" "restart gluetun|restart qbit|"
+  assert_eq "$(docker_calls | tr '\n' '|')" "up -d|restart gluetun|"
 }
 
-test_recreated_gluetun_recreates_qbit() {
+test_image_change_is_reported_and_reconciled_by_up() {
   deployed
+
   sed -i 's/gluetun:1/gluetun:2/' "$(REPO)/compose.yaml"
   play
   assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
-  assert_eq "$(docker_calls | tr '\n' '|')" "up -d|up -d --force-recreate --no-deps qbit|"
+  assert_eq "$(docker_calls | tr '\n' '|')" "up -d|"
+  assert_file_contains "$SANDBOX/play.log" "compose model: image gluetun; environment -; other -; new -; removed -"
 }
 
-test_build_input_change_rebuilds_only_that_service() {
+test_env_change_is_reported_without_values() {
+  deployed
+  echo "VPN_KEY=sekrit-vpn-key-789" > "$SANDBOX/secrets/docker-app.env"
+  play
+  assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
+  assert_file_contains "$SANDBOX/play.log" "compose model: image -; environment gluetun; other -"
+  assert_file_lacks "$SANDBOX/play.log" "sekrit-vpn-key"
+}
+
+test_removed_service_is_reported() {
+  deployed
+  python3 - "$(REPO)/compose.yaml" <<'PY'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p)); del d["services"]["proxy"]; yaml.safe_dump(d, open(p, "w"))
+PY
+  rm -r "$(REPO)/proxy"
+  play --check
+  assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
+  assert_file_contains "$SANDBOX/play.log" "removed proxy"
+  assert_file_contains "$SANDBOX/play.log" "orphan services: proxy (kept"
+}
+
+test_build_input_change_rebuilds() {
   deployed
   echo "RUN true" >> "$(REPO)/proxy/Dockerfile"
   play
   assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
-  assert_eq "$(docker_calls)" "up -d --build proxy"
+  assert_eq "$(docker_calls)" "up -d --build"
+  assert_file_contains "$SANDBOX/play.log" "rebuild (build context changed): proxy"
 }
 
-test_unmounted_file_is_reported_and_restarts_nothing() {
+test_no_restart_file_restarts_nothing() {
   deployed
   echo "more" >> "$(REPO)/README.md"
   play
   assert_eq "$RC" 0
-  assert_eq "$(docker_calls)" ""
-  assert_file_contains "$SANDBOX/play.log" "changed files no service mounts (nothing restarted for them): README.md"
+  assert_eq "$(docker_calls)" "up -d"
+}
+
+test_undeclared_file_fails_check_and_deploy_and_is_rolled_back() {
+  deployed
+  echo "x" > "$(REPO)/notes.txt"
+  play --check
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/play.log" "no service declares what to do when these change: notes.txt"
+  play
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/play.log" "rollback verified"
+  [ ! -e "$(LIVE)/notes.txt" ] || fail "undeclared file left live"
+  assert_eq "$(docker_calls | tr '\n' '|')" "up -d|"   # the rollback's up only
+  no_lock_left
 }
 
 test_orphans_are_reported_not_removed_by_default() {
@@ -157,9 +208,9 @@ test_unhealthy_after_deploy_rolls_back_files_and_restarts() {
   play
   assert_eq "$RC" 2
   assert_eq "$(cat "$(LIVE)/conf/nested/web.conf")" "listen 80;"
-  assert_file_contains "$SANDBOX/play.log" "previous files restored"
-  [ -f "$SANDBOX/rb/compose-rollback-app.tar" ] || fail "rollback copy not kept after failure"
-  assert_eq "$(docker_calls | tr '\n' '|')" "restart web|up -d|restart web|"
+  assert_file_contains "$SANDBOX/play.log" "rollback verified: previous files restored (checksums verified), stack up and healthy"
+  assert_eq "$(docker_calls | tr '\n' '|')" "up -d|restart web|up -d|restart web|"
+  no_lock_left
 }
 
 test_rollback_removes_files_the_failed_deploy_added() {
@@ -168,17 +219,63 @@ test_rollback_removes_files_the_failed_deploy_added() {
   echo "BADNEW" > "$(REPO)/conf/nested/extra.conf"
   play
   assert_eq "$RC" 2
-  assert_file_contains "$SANDBOX/play.log" "previous files restored and the stack brought back up (ok)"
+  assert_file_contains "$SANDBOX/play.log" "previous files restored (checksums verified), stack up and healthy"
   [ ! -e "$(LIVE)/conf/nested/extra.conf" ] || fail "new file left after rollback"
 }
 
-test_failed_up_rolls_back() {
+test_unverified_rollback_keeps_the_lock_until_recovery() {
   deployed
   sed -i 's/nginx:1/nginx:2/' "$(REPO)/compose.yaml"
   touch "$SANDBOX/fail-up"
   play
   assert_eq "$RC" 2
   assert_file_contains "$(LIVE)/compose.yaml" "nginx:1"
+  assert_file_contains "$SANDBOX/play.log" "rollback NOT verified: up -d FAILED"
+  [ -f "$(LOCK)/files.tar" ] || fail "rollback copy not kept"
+  rm "$SANDBOX/fail-up"
+  play
+  assert_eq "$RC" 2 "deploy over an unrecovered stack"
+  assert_file_contains "$SANDBOX/play.log" "compose-app.deploy exists"
+  assert_file_contains "$(LIVE)/compose.yaml" "nginx:1"
+  play -e compose_stack_recover=true
+  assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
+  no_lock_left
+  play
+  assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
+  assert_file_contains "$(LIVE)/compose.yaml" "nginx:2"
+}
+
+test_concurrent_deploy_is_refused_before_any_change() {
+  deployed
+  mkdir "$(LOCK)"
+  echo "listen 81;" > "$(REPO)/conf/nested/web.conf"
+  play --check
+  assert_eq "$RC" 2
+  play
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/play.log" "another deploy of app is running"
+  assert_eq "$(cat "$(LIVE)/conf/nested/web.conf")" "listen 80;"
+  assert_eq "$(docker_calls)" ""
+  [ -d "$(LOCK)" ] || fail "someone else's lock removed"
+}
+
+test_unreadable_container_state_fails_before_any_change() {
+  deployed
+  touch "$SANDBOX/fail-ps"
+  echo "listen 81;" > "$(REPO)/conf/nested/web.conf"
+  play
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/play.log" "Cannot connect to the Docker daemon"
+  assert_eq "$(cat "$(LIVE)/conf/nested/web.conf")" "listen 80;"
+  no_lock_left
+}
+
+test_recover_without_a_lock_changes_nothing() {
+  deployed
+  play -e compose_stack_recover=true
+  assert_eq "$RC" 0
+  assert_file_contains "$SANDBOX/play.log" "nothing to recover"
+  assert_eq "$(docker_calls)" ""
 }
 
 test_service_unhealthy_before_the_deploy_does_not_block_it() {
@@ -205,7 +302,7 @@ test_secret_file_is_installed_private_and_restarts_its_user() {
   echo "wg-private-key-BBB" > "$SANDBOX/secrets/docker-app.files/secret/wg.key"
   play --diff
   assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
-  assert_eq "$(docker_calls | tr '\n' '|')" "restart gluetun|restart qbit|"
+  assert_eq "$(docker_calls | tr '\n' '|')" "up -d|restart gluetun|"
   assert_file_lacks "$SANDBOX/play.log" "wg-private-key"
   assert_eq "$(cat "$(LIVE)/secret/wg.key")" "wg-private-key-BBB"
 }

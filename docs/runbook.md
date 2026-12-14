@@ -28,27 +28,42 @@ validated there with `docker compose config`, using the new `.env`. Nothing in
 the live directory changes unless that passes, and `--check` validates the new
 files, not the live ones. Then, per stack (`roles/compose_stack`):
 
-- compose file or `.env` changed: `up -d` (compose recreates only containers
-  whose definition changed);
+- anything changed: `up -d`. Compose recreates what its model changed: the
+  compose file, `.env` (environment), image tags, extends files; a service
+  with `network_mode: service:<parent>` (qBittorrent behind gluetun) is
+  recreated with its parent. The plan names, per service, image /
+  environment / other changes, new services and removed ones (never values);
 - a build input changed (anything under a service's `build.context`):
-  `up -d --build <that service>`;
-- a mounted config file changed: restart only the services that bind-mount it
-  (or use it as a `configs:` file);
-- a service with `network_mode: service:<parent>` (qBittorrent behind gluetun)
-  is restarted after its parent, or recreated if the parent was recreated;
-- a changed file that no service mounts is listed in the plan and restarts
-  nothing;
-- orphan containers are listed, and removed only with
+  `up -d --build`;
+- a config file changed: the services that declare it restart
+  (`x-homelab-on-change: {restart: [path, dir/]}` in compose.yaml). A restart,
+  not a reload: a single-file bind mount keeps the old file until then. A
+  service that shares the namespace follows via `depends_on: {<parent>:
+  {restart: true}}`. Files that need nothing are listed in the top-level
+  `x-homelab-no-restart`. A changed file nobody declares fails the deploy
+  (and `--check`); `make policy` reports it before that;
+- removed services' containers (orphans) are listed, and removed only with
   `-e compose_stack_remove_orphans=true`.
 
-Afterwards the touched services must be running and healthy within 180 s
-(`compose_stack_verify_timeout`). A service that was already unhealthy before
-the deploy is reported but not used to judge it. On failure the previous
-files are restored from `/var/tmp/compose-rollback-<stack>.tar` (kept, with
-`.created`), the stack is brought back up, the play fails and later stacks on
-that host are skipped. Manual rollback: `cd <live dir> && tar -xpf
-/var/tmp/compose-rollback-<stack>.tar`, delete the paths listed in
-`.created`, `docker compose up -d`.
+Each deploy holds the lock `/var/tmp/compose-<stack>.deploy/` (one deploy per
+stack; a second is refused before it changes anything) with that run's
+rollback copy: the managed files, their sha256 manifest and the list of files
+the deploy adds. Afterwards every service must be running and healthy within
+180 s (`compose_stack_verify_timeout`); one that was already unhealthy before
+the deploy is reported but not used to judge it. On any failure after the
+lock (a write, `up`, a restart, health) the files are restored, checked
+against the manifest, the stack is brought back up and its health verified;
+the play fails and later stacks on that host are skipped.
+
+- rollback verified: the lock and copy are removed;
+- rollback NOT verified: they stay and every deploy of that stack is refused.
+  Look at the stack, then `make stack-recover HOST=<h> STACK=<s>` restores the
+  copy again, verifies it, and removes the lock. By hand: `cd <live dir> &&
+  tar -xpf /var/tmp/compose-<s>.deploy/files.tar`, delete the paths listed in
+  `created`, `sha256sum -c /var/tmp/compose-<s>.deploy/manifest.sha256`,
+  `docker compose up -d`, then remove the directory.
+
+Restarting OpenBao (a change under its `config/`) seals it: unseal afterwards.
 
 ### Self-healing: what restarts what
 

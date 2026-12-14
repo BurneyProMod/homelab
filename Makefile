@@ -1,15 +1,16 @@
-.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
 
 help:
 	@echo "Available targets:"
 	@echo "  make validate       - run all validation checks (includes make test)"
 	@echo "  make test           - offline regression tests (tests/, fake ssh/rsync/kubectl)"
 	@echo "  make validate-container - make validate + rules-test in the pinned test image"
-	@echo "  make integration-test   - k3s quiesce/restore/lease against a throwaway k3s in Docker"
+	@echo "  make integration-test   - k3s lease/quiesce and the Compose deploy role against throwaway k3s / Docker daemons"
 	@echo "  make inventory-lint - validate YAML syntax"
 	@echo "  make render         - regenerate config/hosts.yaml from inventory/"
 	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
 	@echo "  make deploy-stacks HOST=x [STACK=a,b] - deploy Compose stacks to one host"
+	@echo "  make stack-recover HOST=x STACK=s - restore a stack whose rollback was not verified"
 	@echo "  make lint / policy  - yamllint, shellcheck, ansible-lint / repo policy rules"
 	@echo "  make rules-test     - promtool tests of the alert queries (needs promtool or Docker)"
 	@echo "  make audit          - collect live state (read-only) and diff it against the repo"
@@ -64,6 +65,7 @@ validate-container: test-image
 # Docker; needs network to pull images once). Touches no homelab host.
 integration-test:
 	bash tests/integration/k3s.sh
+	bash tests/integration/compose.sh
 
 policy:
 	python3 scripts/check-policy.py
@@ -87,6 +89,12 @@ stacks-check:
 deploy-stacks:
 	@test -n "$(HOST)" || { echo "usage: make deploy-stacks HOST=<inventory host> [STACK=a,b]"; exit 2; }
 	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml --diff -l $(HOST) $(if $(STACK),-e compose_stack_only=$(STACK))
+
+# Restores the files kept in /var/tmp/compose-<stack>.deploy/ by a deploy whose
+# rollback could not be verified, verifies them and the stack, drops the lock.
+stack-recover:
+	@test -n "$(HOST)" -a -n "$(STACK)" || { echo "usage: make stack-recover HOST=<inventory host> STACK=<stack>"; exit 2; }
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml -l $(HOST) -e compose_stack_recover=true -e compose_stack_only=$(STACK)
 
 inventory-lint:
 	python3 scripts/validate-inventory.py
