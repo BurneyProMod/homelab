@@ -1,3 +1,5 @@
 #!/bin/sh
+# Fake mountpoint: every path is mounted unless $SANDBOX/nas-unmounted exists.
 echo "mountpoint $*" >> "$FAKE_LOG"
+[ -e "$SANDBOX/nas-unmounted" ] && exit 1
 exit 0

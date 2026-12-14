@@ -25,7 +25,7 @@ sandbox_init() {
   export HOSTS_YAML="$REPO_DIR/tests/fixtures/hosts.yaml"
   export BACKUP_LOG_FILE="$SANDBOX/backup.log"
   export BACKUP_STATE_DIR="$SANDBOX/state"
-  export K3S_WAIT_TIMEOUT=2 K3S_POLL_INTERVAL=0
+  export K3S_WAIT_TIMEOUT=2 K3S_POLL_INTERVAL=0 K3S_LEASE_WAIT=2
   : > "$FAKE_LOG"
   # Refuse to run if a real ssh would be picked up.
   [ "$(command -v ssh)" = "$SANDBOX/bin/ssh" ] || { echo "fake ssh not first on PATH" >&2; exit 1; }
@@ -49,7 +49,19 @@ EOF
 
 # k3s_state: write the fake cluster's workloads ("ns Kind name replicas").
 k3s_state() { printf '%s\n' "$@" > "$SANDBOX/k3s.state"; }
-k3s_replicas() { awk -v n="$1" '$3 == n {print $4}' "$SANDBOX/k3s.state"; }
+# k3s_replicas NAME / k3s_field NAME PYEXPR: read the fake cluster (o = object).
+k3s_field() {
+  python3 - "$1" "$2" <<'PY'
+import json, os, sys
+st = json.load(open(os.environ["SANDBOX"] + "/k3s.json"))
+o = next(o for o in st["objects"] if o["metadata"]["name"] == sys.argv[1])
+print(eval(sys.argv[2]))
+PY
+}
+k3s_replicas() { k3s_field "$1" 'o["spec"]["replicas"]'; }
+k3s_marks() { # names of objects still carrying a backup annotation
+  python3 -c 'import json,os; st=json.load(open(os.environ["SANDBOX"]+"/k3s.json")); print(" ".join(o["metadata"]["name"] for o in st["objects"] if any(k.startswith("homelab.burney.network/") for k in (o["metadata"].get("annotations") or {}))))'
+}
 
 fail() { echo "ASSERT: $*" >&2; exit 1; }
 assert_eq() { [ "$1" = "$2" ] || fail "${3:-} expected '$2', got '$1'"; }

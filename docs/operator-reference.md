@@ -40,7 +40,7 @@ Every check uses one convention, so "could not look" is never read as
 | 0 | clean: checked, nothing differs |
 | 1 | drift or failure found (the report says what) |
 | 2 | could not check (host unreachable, tool missing, unreadable file): result unknown |
-| 75 | `restore-app-data.sh` only: a backup run holds the lock |
+| 75 | busy, try later: a backup run holds the lock (`restore-app-data.sh`, `deploy-backup-runner.sh`, `deploy-burndev-jobs.sh`), or another operation holds the k3s maintenance lease (`deploy-k8s.sh`, `k3s_maintenance.py lease-acquire`) |
 
 Follow it: `check-caddy-drift.sh`, `check-backup-runner-drift.sh`,
 `check-k8s-drift.sh`, `check-servarr-drift.sh`, `check-policy.py` (2 = no
@@ -59,6 +59,9 @@ check form first and read its diff.
 | `make validate` | the repo | nothing | — |
 | `scripts/deploy-burndev-jobs.sh --apply` (sudo) | a committed revision (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current`, `/etc/cron.d/homelab-{backup-metrics,burndev-config}` | no flag (plan), `--check` |
 | `make validate-container` | the repo (mounted read-only) | builds the `homelab-test:local` image | — |
+| `bash scripts/deploy-k8s.sh` | `iac/kubernetes/`, the k3s API | the cluster; holds the lease `kube-system/homelab-maintenance`; refuses (75) while another operation holds it, and while a backup's marks are pending | `check-k8s-drift.sh` |
+| `backup-app-data.sh --k3s-recover` (on the runner) | the k3s API | restores workloads a backup left scaled down/suspended | `k3s_maintenance.py ... pending` |
+| `make integration-test` | the repo | a throwaway privileged k3s container | — |
 | `make k8s-validate-live` | `iac/kubernetes`, the k3s API (discovery only) | nothing (`--dry-run=client`) | — |
 | `make render` | `inventory/hosts.yml`, `inventory/backup.yml` | writes `config/hosts.yaml` | `make render-check` |
 | `make audit` | every host over SSH, the k3s API (read-only) | writes `audit/<date>/raw/`, `audit/latest-drift.md` (gitignored) | — |
@@ -66,7 +69,6 @@ check form first and read its diff.
 | `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>*.env` | that host's stack files; recreates only the services whose config changed; on a failed health check restores the old files | `make stacks-check` (all hosts) |
 | `bash scripts/deploy-caddy.sh [--apply] [--node N]` | `config/caddy/`, `docker-caddy.env`, `config/hosts.yaml` (pair addresses) | without `--apply`: nothing. With it: files on LXC 101 then 103, reloads only what changed | the same command without `--apply` |
 | `bash scripts/deploy-backup-runner.sh [--rev R]` | `scripts/`, `config/hosts.yaml` at a commit (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current` and root's cron entry on the runner LXC (`backup.runner`); refuses (exit 75) while a backup runs | `check-backup-runner-drift.sh` |
-| `bash scripts/deploy-k8s.sh` | `iac/kubernetes/` | applies the manifests to k3s | `check-k8s-drift.sh` |
 | `make ansible-proxmox-update` / `-nodes-update` | inventory | apt upgrades on guests / rolling node upgrade **with reboots** | the `-check` targets |
 | `make ansible-proxmox-vzdump` | inventory | `/etc/vzdump.conf` on the nodes | `-vzdump-check` |
 | `restore-app-data.sh restore ... [--apply]` | NAS recovery points | without `--apply`: nothing. With it: a `.restored-<ts>` copy beside the original; never the live path | `restore-app-data.sh verify` |

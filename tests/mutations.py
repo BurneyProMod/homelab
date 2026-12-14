@@ -22,7 +22,9 @@ REPO = Path(__file__).resolve().parents[1]
 # name: (file, exact text to find (must occur once), replacement, test files)
 MUTATIONS = {
     "k3s-restore-on-exit": (
-        "scripts/backup-app-data.sh", "    k3s_restore || true\n", "    true\n",
+        "scripts/backup-app-data.sh",
+        '    k3s_finish || log "  WARN: k3s restore incomplete - run: bash scripts/backup-app-data.sh --k3s-recover"',
+        "    true",
         ["tests/test_backup_app_data.sh", "tests/test_backup_phase1.sh"]),
     "caddy-rollback-on-activation-failure": (
         "scripts/lib/caddy-node.sh", 'log "FAIL: activation failed"; rollback; exit 1',
@@ -42,7 +44,8 @@ MUTATIONS = {
         "tests/run.sh", '[ -n "$found" ] || { broken+=("$f: defines no test_ function"); continue; }',
         '[ -n "$found" ] || continue', ["tests/test_harness.sh"]),
     "burndev-jobs-unsafe-parent": (
-        "scripts/deploy-burndev-jobs.sh", '[ -z "$bad" ] || die "unsafe parent directories:"', 'true',
+        "scripts/lib/release.sh",
+        "[ -z \"$bad\" ] || { printf 'ERROR: unsafe parent directories:\\n%s\\n' \"$bad\" >&2; return 1; }", 'true',
         ["tests/test_deploy_burndev_jobs.sh"]),
     "burndev-jobs-lock": (
         "scripts/deploy-burndev-jobs.sh", 'flock -n 9 || die', 'true || die',
@@ -50,6 +53,26 @@ MUTATIONS = {
     "runner-deploy-holds-backup-lock": (
         "scripts/deploy-backup-runner.sh", 'if ! flock -n 9; then', 'if false; then',
         ["tests/test_deploy_backup_runner.sh"]),
+    "volume-listing-error-hidden": (
+        "scripts/backup-app-data.sh",
+        'if ! vols="$(ssh_run "$target" "$jump" "docker volume ls -q" 2>>"$LOG_FILE")"; then',
+        'if ! vols="$(ssh_run "$target" "$jump" "docker volume ls -q" 2>/dev/null || true)"; then',
+        ["tests/test_backup_app_data.sh"]),
+    "sqlite-ignores-jump": (
+        "scripts/backup-app-data.sh", '-e "$(ssh_cmd "$jump")" "$target:$snap"',
+        '-e "ssh ${SSH_OPTS[*]}" "$target:$snap"', ["tests/test_backup_app_data.sh"]),
+    "k3s-quiesce-without-resourceversion-test": (
+        "scripts/k3s_maintenance.py",
+        '    ops = [{"op": "test", "path": "/metadata/resourceVersion", "value": o["metadata"]["resourceVersion"]}]',
+        '    ops = []', ["tests/test_backup_app_data.sh", "tests/test_k3s_maintenance.sh"]),
+    "k3s-restore-overwrites-changed-count": (
+        "scripts/k3s_maintenance.py", "        if now == int(want):", "        if True:",
+        ["tests/test_k3s_maintenance.sh"]),
+    "k3s-lease-not-exclusive": (
+        "scripts/k3s_maintenance.py", 'if "AlreadyExists" not in r.stderr:', 'if True:',
+        ["tests/test_k3s_maintenance.sh", "tests/test_k8s_context.sh", "tests/test_backup_app_data.sh"]),
+    "deploy-k8s-ignores-pending-marks": (
+        "scripts/deploy-k8s.sh", "km pending || rc=$?", "true", ["tests/test_k8s_context.sh"]),
     "health-check-cron-path": (
         "scripts/homelab-health-check.sh", 'export PATH="$PATH:${HEALTH_EXTRA_PATH:-/usr/local/bin}"', ":",
         ["tests/test_health_check.sh"]),

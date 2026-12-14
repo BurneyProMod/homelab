@@ -116,6 +116,33 @@ ssh root@pve-core pct config <vmid>
 ssh npburney@k3s-core sudo kubectl get pods -A
 ```
 
+### k3s: maintenance lease and workloads a backup left down
+
+The backup, `deploy-k8s.sh` and the Proxmox update playbooks each hold the
+lease `kube-system/homelab-maintenance` while they change the cluster, so they
+never overlap. A deploy refuses with exit 75 while it is held:
+
+```bash
+ssh npburney@k3s-core sudo kubectl -n kube-system get lease homelab-maintenance \
+  -o jsonpath='{.spec.holderIdentity} since {.spec.acquireTime}{"\n"}'
+```
+
+A lease left by a run that died expires on its own (backup 2 h, deploy 30 min,
+node update 4 h). Delete it by hand only after checking that nothing runs.
+
+The backup records what it stopped on the objects themselves: annotation
+`homelab.burney.network/backup-replicas=<n>` (Deployments, StatefulSets) or
+`homelab.burney.network/backup-suspended=true` (CronJobs, Jobs). The next
+backup restores them before anything else; to do it now (no NAS needed):
+
+```bash
+ssh root@pve-core pct exec 115 -- bash /opt/homelab/current/scripts/backup-app-data.sh --k3s-recover
+```
+
+A `NEEDS ATTENTION` line means someone changed that workload while it was
+scaled down. Nothing was overwritten: choose the count, set it, then remove
+the annotation with the `kubectl annotate ... backup-replicas-` the line prints.
+
 ### Check burndev NFS export
 
 ```bash

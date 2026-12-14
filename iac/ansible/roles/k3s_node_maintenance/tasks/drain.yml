@@ -58,6 +58,11 @@
       changed_when: false
       check_mode: false
 
+    - name: Take the cluster maintenance lease (no backup or deploy while drained)
+      ansible.builtin.include_tasks: lease.yml
+      vars:
+        k3s_lease_action: take
+
     - name: Cordon the node
       ansible.builtin.command: "{{ k3s_kubectl }} cordon {{ k3s_node_name }}"
 

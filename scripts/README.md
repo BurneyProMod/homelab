@@ -15,6 +15,8 @@ not check; see [docs/operator-reference.md](../docs/operator-reference.md).
 | `health_policy.py` | Which failed systemd units `make audit` reports |
 | `backup-app-data.sh` | Nightly app-data backup (runs on LXC 115 from `/opt/homelab/current`) |
 | `deploy-backup-runner.sh`, `check-backup-runner-drift.sh` | Ship / check the runner on LXC 115 |
+| `k3s_maintenance.py` | Quiesce/restore k3s workloads for a backup; the cluster maintenance lease (used by `backup-app-data.sh`, `deploy-k8s.sh`) |
+| `deploy-burndev-jobs.sh`, `lib/release.sh` | Install burndev's root jobs (and the runner's code) as root-owned releases |
 | `backup-burndev-config.sh` | burndev config backup (root cron) |
 | `backup-metrics.sh` | Backup freshness → node-exporter textfile (root cron, 5 min) |
 | `check-backup-freshness.py` | vzdump freshness (`make backup-check`) |

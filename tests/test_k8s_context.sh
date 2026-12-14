@@ -161,6 +161,50 @@ test_deploy_fails_when_a_rollout_does_not_finish() {
   assert_file_contains "$SANDBOX/s.log" "NOT READY: default deployment/homebox"
 }
 
+deploy_k8s() {
+  kubeconfig homelab https://192.0.2.70:6443 "$(CA trusted)"
+  live_uid homelab "$PIN_UID"; touch "$SANDBOX/kubeconfig/homelab.ok"
+  RC=0
+  HOMELAB_K3S_CONTEXT=homelab bash "$REPO_DIR/scripts/deploy-k8s.sh" > "$SANDBOX/s.log" 2>&1 || RC=$?
+}
+lease_holder() { python3 -c 'import json,os; st=json.load(open(os.environ["SANDBOX"]+"/k3s.json")); print(" ".join(l["spec"]["holderIdentity"] for l in st["leases"].values()))'; }
+
+test_deploy_takes_and_releases_the_cluster_lease() {
+  deploy_k8s
+  assert_eq "$RC" 0 "$(tail -5 "$SANDBOX/s.log")"
+  assert_file_contains "$SANDBOX/s.log" "lease kube-system/homelab-maintenance taken by deploy-k8s@"
+  assert_eq "$(lease_holder)" "" "lease released"
+}
+
+test_deploy_refuses_while_a_backup_holds_the_lease() {
+  k3s_state "default Deployment web 0"
+  python3 "$REPO_DIR/scripts/k3s_maintenance.py" --kubectl "python3 $REPO_DIR/tests/fixtures/fake-kube.py" \
+    lease-acquire backup-app-data@runner > /dev/null
+  deploy_k8s
+  assert_eq "$RC" 75
+  assert_file_contains "$SANDBOX/s.log" "cluster maintenance lock held by 'backup-app-data@runner'"
+  assert_eq "$(count_calls ' apply ')" 0 "nothing applied"
+  assert_eq "$(lease_holder)" "backup-app-data@runner" "the backup's lease is left alone"
+}
+
+test_deploy_refuses_while_backup_marks_are_pending() {
+  k3s_state "default Deployment web 0"
+  python3 - <<'PY'
+import json, os, subprocess
+subprocess.run(["python3", os.environ["REPO_DIR"] + "/tests/fixtures/fake-kube.py", "get", "lease", "x"], capture_output=True)
+f = os.environ["SANDBOX"] + "/k3s.json"
+st = json.load(open(f))
+st["objects"][0]["metadata"]["annotations"]["homelab.burney.network/backup-replicas"] = "2"
+json.dump(st, open(f, "w"))
+PY
+  deploy_k8s
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/s.log" "default/Deployment/web: homelab.burney.network/backup-replicas=2"
+  assert_file_contains "$SANDBOX/s.log" "backup-app-data.sh --k3s-recover"
+  assert_eq "$(count_calls ' apply ')" 0 "nothing applied"
+  assert_eq "$(lease_holder)" "" "lease released on the way out"
+}
+
 # ── scripts/check-k8s-drift.sh exit codes: 0 clean, 1 drift, 2 error ────────
 k8s_drift() {
   kubeconfig homelab https://192.0.2.70:6443 "$(CA trusted)"
