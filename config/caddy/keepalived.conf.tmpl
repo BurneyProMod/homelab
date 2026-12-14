@@ -1,0 +1,37 @@
+# keepalived.conf for the HA caddy pair, LXC ${LXC_ID}. VRRPv3, unicast peers
+# (no auth: VRRPv3 dropped authentication; the LAN is trusted).
+#
+# Rendered per node by scripts/lib/caddy-pair.sh from inventory/hosts.yml:
+# the role edge guests' ip and keepalived: {router_id, priority}. Edit those
+# there, not the placeholders here.
+
+global_defs {
+    router_id ${ROUTER_ID}
+    script_user root
+    enable_script_security
+}
+
+vrrp_script chk_caddy {
+    script "/usr/local/sbin/check_caddy.sh"
+    interval 2
+    fall 2
+    rise 1
+}
+
+vrrp_instance VI_1 {
+    state BACKUP
+    interface eth0
+    virtual_router_id 51
+    priority ${PRIORITY}
+    advert_int 1
+    unicast_src_ip ${SRC_IP}
+    unicast_peer {
+        ${PEER_IP}
+    }
+    virtual_ipaddress {
+        192.168.1.10/24 dev eth0
+    }
+    track_script {
+        chk_caddy
+    }
+}

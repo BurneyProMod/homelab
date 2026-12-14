@@ -36,8 +36,15 @@ bash scripts/deploy-caddy.sh --apply
 `crossroute.service`, per-node `keepalived.conf`, the caddy drop-in), stages it
 in `/root/caddy-stage-<ts>/` and validates it there: `caddy validate` with the
 candidate environment, `keepalived --config-test`, `systemd-analyze verify`,
-`bash -n`. With `--apply`, and only if every node validated, it deploys one
-node at a time, LXC 101 (backup) first, then 103 (VIP master):
+`bash -n`. Each node's `keepalived.conf` is rendered from
+`keepalived.conf.tmpl` with that node's values from `inventory/hosts.yml`
+(the role `edge` guests' `ip` and `keepalived: {router_id, priority}`; the two
+must differ, and a placeholder left unfilled fails the run). With `--apply`,
+and only if every node validated, it deploys one node at a time, the lower
+priority (backup, LXC 101) first, then the VIP master (103). The whole run is
+one operation: it holds the pair lock `/run/lock/homelab-caddy-pair.lock` on
+burndev, and each node's apply holds `/run/lock/homelab-caddy.lock` on that
+node; either busy means exit 75 and no change.
 
 1. back up the live files that change to `/root/caddy-rollback-<ts>/files/`;
 2. replace them atomically, keeping each existing file's owner;
@@ -45,9 +52,12 @@ node at a time, LXC 101 (backup) first, then 103 (VIP master):
    reload keepalived and restart crossroute only if theirs changed;
 4. require caddy and keepalived active and `check_caddy.sh` passing (30 s).
 
-A failure in 3 or 4 restores that node from its backup and stops before the
-next node. The node-side logic is `scripts/lib/caddy-node.sh`. Manual
-rollback: copy `/root/caddy-rollback-<ts>/files/<name>` back to the path in
+A failure in 2, 3 or 4 restores that node from its backup and stops before
+the next node. The restore is verified: every restored file equals its copy,
+every file the deploy added is gone, the services restart and the health
+check passes. The run says "rollback verified" or "rollback could NOT be
+verified" (then check that node by hand). The node-side logic is
+`scripts/lib/caddy-node.sh`. Manual rollback: copy `/root/caddy-rollback-<ts>/files/<name>` back to the path in
 that directory's `MANIFEST`, `systemctl daemon-reload`, restart caddy and
 keepalived.
 
@@ -72,7 +82,8 @@ The `pi.burney.network` block loads the basic-auth hash via
 2. Copy `Caddyfile` to `/etc/caddy/Caddyfile` on both nodes.
 3. Copy secrets to `/etc/caddy/caddy.env` on both nodes (chmod 600). Load via
    `EnvironmentFile=/etc/caddy/caddy.env` in the caddy unit drop-in.
-4. Deploy `keepalived.conf` per node (see `keepalived.conf.example`) +
+4. Deploy `keepalived.conf` per node (`keepalived.conf.tmpl`, rendered by
+   `scripts/lib/caddy-pair.sh`) +
    `check_caddy.sh` to `/usr/local/sbin/`.
 5. Deploy `crossroutes.sh` + `crossroute.service` (systemd oneshot) so each node
    reaches the sibling node's isolated net during failover. Requires

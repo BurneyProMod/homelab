@@ -23,6 +23,7 @@ sandbox_init() {
   export HOME="$SANDBOX/home"
   export NAS_ROOT="$SANDBOX/nas"
   export HOSTS_YAML="$REPO_DIR/tests/fixtures/hosts.yaml"
+  export CADDY_INVENTORY="$REPO_DIR/tests/fixtures/inventory-edge.yml"
   export BACKUP_LOG_FILE="$SANDBOX/backup.log"
   export BACKUP_STATE_DIR="$SANDBOX/state"
   export K3S_WAIT_TIMEOUT=2 K3S_POLL_INTERVAL=0 K3S_LEASE_WAIT=2

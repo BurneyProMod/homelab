@@ -9,12 +9,17 @@
 #   bash scripts/deploy-caddy.sh --apply         # deploy (--reload is an alias)
 #   bash scripts/deploy-caddy.sh --apply --node 101
 #
-# --apply first stages and validates every candidate on every selected node.
-# Only if all are valid does it deploy, one node at a time, backup node first:
-# back up the live files that change to /root/caddy-rollback-<ts>/, replace
-# them atomically, reload/restart only what changed, and health-check. If a
-# node fails, that node is restored from its backup and the run stops before
-# the next node. The node-side logic is scripts/lib/caddy-node.sh.
+# --apply is one operation for the pair: it holds the pair lock
+# ($CADDY_PAIR_LOCK, default /run/lock/homelab-caddy-pair.lock on this host,
+# the only one with the secrets) from staging to the end, and each node's
+# apply holds that node's lock too (exit 75 when either is busy). It first
+# stages and validates every candidate on every selected node. Only if all are
+# valid does it deploy, one node at a time, backup node first: back up the
+# live files that change to /root/caddy-rollback-<ts>/, replace them
+# atomically, reload/restart only what changed, and health-check. If a node
+# fails, that node is restored from its backup, the restore is verified, and
+# the run stops before the next node. The node-side logic is
+# scripts/lib/caddy-node.sh.
 #
 # Rollback by hand on a node: copy /root/caddy-rollback-<ts>/files/<name> back
 # to the path in its MANIFEST, then `systemctl daemon-reload` and restart
@@ -53,6 +58,12 @@ if [ -n "$ONLY" ]; then
   ORDER=("$ONLY")
 fi
 [ -f "$SECRET" ] || { echo "ERROR: secrets file not found: $SECRET" >&2; exit 1; }
+
+if $APPLY; then
+  PAIR_LOCK="${CADDY_PAIR_LOCK:-/run/lock/homelab-caddy-pair.lock}"
+  exec 8> "$PAIR_LOCK" || { echo "cannot open the pair lock $PAIR_LOCK" >&2; exit 2; }
+  flock -n 8 || { echo "another Caddy pair deploy is running ($PAIR_LOCK)" >&2; exit 75; }
+fi
 
 TS="$(date +%Y%m%d-%H%M%S)"
 WORK="$(mktemp -d)"
@@ -131,9 +142,15 @@ fi
 DONE=()
 for id in "${ORDER[@]}"; do
   echo "== LXC $id (${PVE_HOST[$id]}): apply =="
-  if ! on_node "$id" apply; then
+  rc=0; on_node "$id" apply || rc=$?
+  if [ "$rc" -ne 0 ]; then
     cleanup_stages
-    echo "ERROR: LXC $id failed and was rolled back (backup: /root/caddy-rollback-$TS)."
+    case "$rc" in
+      1) echo "ERROR: LXC $id failed; rollback verified (backup: /root/caddy-rollback-$TS)." ;;
+      75) echo "ERROR: LXC $id is busy with another Caddy deploy; nothing changed there." ;;
+      3) echo "ERROR: LXC $id failed and its rollback could NOT be verified: check it by hand (backup: /root/caddy-rollback-$TS)." ;;
+      *) echo "ERROR: LXC $id: apply ended with exit $rc; state unknown, check it by hand (backup: /root/caddy-rollback-$TS)." ;;
+    esac
     [ ${#DONE[@]} -gt 0 ] && echo "Already deployed and healthy: LXC ${DONE[*]}. The pair now runs mixed configs; fix and re-run."
     echo "Not attempted: the remaining nodes."
     exit 1

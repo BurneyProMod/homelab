@@ -62,7 +62,7 @@ check_file() {
   rm -f "$tmp"
 }
 
-for lxc_id in "$CADDY_MASTER" "$CADDY_BACKUP"; do
+for lxc_id in "${CADDY_ORDER[@]}"; do
   echo "== Checking LXC $lxc_id =="
   check_file "Caddyfile" "$lxc_id" "/etc/caddy/Caddyfile" "$CADDY_SRC/Caddyfile"
   check_file "caddy.env" "$lxc_id" "/etc/caddy/caddy.env" "$SECRET" true
