@@ -37,7 +37,7 @@ audit:
 	python3 scripts/audit/compare.py > audit/latest-drift.md; echo "drift report: audit/latest-drift.md"
 
 V := iac/ansible/.venv/bin
-SHELL_SCRIPTS := $(wildcard scripts/*.sh scripts/lib/*.sh scripts/audit/*.sh config/caddy/*.sh tests/*.sh tests/fakes/*)
+SHELL_SCRIPTS := iac/ansible/files/proxmox/homelab-guest-autostart $(wildcard scripts/*.sh scripts/lib/*.sh scripts/audit/*.sh config/caddy/*.sh tests/*.sh tests/fakes/*)
 
 lint:
 	$(V)/yamllint -s inventory iac config/hosts.yaml
