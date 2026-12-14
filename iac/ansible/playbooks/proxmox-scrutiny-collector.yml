@@ -1,0 +1,55 @@
+---
+# Make the Scrutiny SMART collector on the Proxmox nodes retry when it fails.
+#
+# scrutiny-collector.service is a oneshot that runs at boot (and from its
+# timer) and posts to Scrutiny on CT 124. Seconds after a node boots its own
+# network may not pass traffic yet ("no route to host"), and while pve-exu
+# reboots CT 124 is down, so the unit failed and showed as a failed unit.
+# The drop-in retries every 30s, at most 10 times in 10 minutes.
+#
+#   ansible-playbook playbooks/proxmox-scrutiny-collector.yml --check --diff
+#   ansible-playbook playbooks/proxmox-scrutiny-collector.yml
+- name: Scrutiny collector retry on Proxmox nodes
+  hosts: proxmox
+  remote_user: "{{ ansible_admin_user }}"
+  become: true
+  gather_facts: false
+  vars:
+    ansible_ssh_private_key_file: "{{ ansible_admin_key }}"
+  tasks:
+    - name: Require the collector unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/scrutiny-collector.service
+      register: collector_unit
+
+    - name: Create the drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/scrutiny-collector.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: collector_unit.stat.exists
+
+    - name: Install the retry drop-in
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/scrutiny-collector.service.d/retry.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by iac/ansible/playbooks/proxmox-scrutiny-collector.yml
+          [Unit]
+          StartLimitIntervalSec=600
+          StartLimitBurst=10
+
+          [Service]
+          Restart=on-failure
+          RestartSec=30
+      when: collector_unit.stat.exists
+      register: collector_dropin
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: collector_dropin is changed

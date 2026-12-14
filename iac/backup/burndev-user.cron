@@ -1,0 +1,12 @@
+# npburney's crontab on burndev. Install: crontab iac/backup/burndev-user.cron
+# (replaces the whole crontab). Root jobs live in /etc/cron.d/homelab-*.
+#
+# Removed 2026-12-12: backup-burndev-host.sh, backup-kwsdisplay-host.sh,
+# backup-grafana.sh and backup-home-assistant.sh. Their scripts were deleted
+# in the 2026-10-22 refactor and the jobs failed silently every night since.
+# Coverage now: burndev config -> /etc/cron.d/homelab-burndev-config;
+# kwsdisplay config + Grafana DB -> app-data runner (LXC 115);
+# Home Assistant -> HA's own daily automatic backup to the NAS share.
+
+# Nightly drift and health checks -> Prometheus metrics (homelab_check_success).
+30 5 * * * cd /home/npburney/dev/homelab && bash scripts/homelab-health-check.sh >> /home/npburney/.local/state/homelab/health-check.log 2>&1

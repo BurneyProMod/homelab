@@ -1,0 +1,10 @@
+---
+# Make systemd restart crashed services listed in systemd_restart_units
+# (group_vars/host_vars). Never restarts a running service itself.
+#
+#   ansible-playbook playbooks/systemd-restart-policy.yml --check --diff
+- name: Restart-on-failure for critical units
+  hosts: caddy
+  gather_facts: false
+  roles:
+    - systemd_restart_policy

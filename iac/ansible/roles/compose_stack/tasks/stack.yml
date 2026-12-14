@@ -1,0 +1,117 @@
+---
+# A host's own iac/docker/<host>/<stack>/ wins over iac/docker/_shared/<stack>/.
+- name: "{{ stack }}: locate source and live path"
+  ansible.builtin.set_fact:
+    _src: "{{ _own if (_own ~ '/compose.yaml') is file else compose_stack_root ~ '/_shared/' ~ stack }}"
+  vars:
+    _own: "{{ compose_stack_root }}/{{ homelab_stack_dir }}/{{ stack }}"
+
+- name: "{{ stack }}: read live path"
+  ansible.builtin.set_fact:
+    _live_path: "{{ lookup('ansible.builtin.file', _src ~ '/live-path') | trim }}"
+
+- name: "{{ stack }}: live directory facts"
+  ansible.builtin.set_fact:
+    _live_dir: "{{ _live_path | dirname }}"
+    _env_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.env"
+    _tmpl_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.tmpl.env"
+
+- name: "{{ stack }}: list repo files"
+  ansible.builtin.find:
+    paths: "{{ _src }}"
+    recurse: true
+    hidden: true
+    excludes: [compose.yaml, live-path, .env.example]
+  delegate_to: localhost
+  become: false
+  register: _files
+
+- name: "{{ stack }}: load template secrets"
+  ansible.builtin.set_fact:
+    stack_secrets: >-
+      {{ dict(_lines | map('regex_replace', '=.*$', '')
+              | zip(_lines | map('regex_replace', '^[^=]*=', ''))) }}
+  vars:
+    _lines: >-
+      {{ (lookup('ansible.builtin.file', _tmpl_file, errors='ignore') or '').splitlines()
+         | select('match', '^[A-Za-z_][A-Za-z0-9_]*=') | list }}
+  no_log: true
+
+- name: "{{ stack }}: stat live directory"
+  ansible.builtin.stat:
+    path: "{{ _live_dir }}"
+  register: _dir
+
+- name: "{{ stack }}: live directory exists"
+  ansible.builtin.file:
+    path: "{{ _live_dir }}"
+    state: directory
+    mode: "0755"
+  when: not _dir.stat.exists
+
+- name: "{{ stack }}: compose file"
+  ansible.builtin.copy:
+    src: "{{ _src }}/compose.yaml"
+    dest: "{{ _live_path }}"
+  register: _compose
+
+- name: "{{ stack }}: config files"
+  ansible.builtin.copy:
+    src: "{{ item.path }}"
+    dest: "{{ _live_dir }}/{{ item.path | relpath(_src) }}"
+  loop: "{{ _files.files | rejectattr('path', 'match', '.*\\.j2$') | list }}"
+  loop_control:
+    label: "{{ item.path | relpath(_src) }}"
+  register: _config
+
+- name: "{{ stack }}: templated config files (secrets from {{ _tmpl_file }})"
+  ansible.builtin.template:
+    src: "{{ item.path }}"
+    dest: "{{ _live_dir }}/{{ item.path | relpath(_src) | regex_replace('\\.j2$', '') }}"
+  loop: "{{ _files.files | selectattr('path', 'match', '.*\\.j2$') | list }}"
+  loop_control:
+    label: "{{ item.path | relpath(_src) }}"
+  diff: false
+  register: _templated
+
+- name: "{{ stack }}: .env from {{ _env_file }}"
+  ansible.builtin.copy:
+    src: "{{ _env_file }}"
+    dest: "{{ _live_dir }}/.env"
+    mode: "0600"
+  when: _env_file is file
+  diff: false
+  register: _env
+
+- name: "{{ stack }}: stat live compose file"
+  ansible.builtin.stat:
+    path: "{{ _live_path }}"
+  register: _live_compose
+
+- name: "{{ stack }}: validate compose file"
+  ansible.builtin.command:
+    cmd: docker compose -f {{ _live_path | quote }} config --quiet
+  changed_when: false
+  check_mode: false
+  when: _live_compose.stat.exists
+
+# compose.yaml or .env changed: `up -d` recreates only containers whose
+# config actually differs. Only a bind-mounted config file changed: restart
+# the stack so it is re-read (compose cannot see such changes).
+- name: "{{ stack }}: apply"
+  ansible.builtin.command:
+    cmd: docker compose -f {{ _live_path | quote }} up -d --remove-orphans
+  when:
+    - compose_stack_apply | bool
+    - not ansible_check_mode
+    - (_compose is changed) or (_env is changed) or (_config is changed) or (_templated is changed)
+  changed_when: true
+
+- name: "{{ stack }}: restart for config file changes"
+  ansible.builtin.command:
+    cmd: docker compose -f {{ _live_path | quote }} restart
+  when:
+    - compose_stack_apply | bool
+    - not ansible_check_mode
+    - (_config is changed) or (_templated is changed)
+  changed_when: true

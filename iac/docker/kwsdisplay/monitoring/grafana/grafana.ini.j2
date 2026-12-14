@@ -1,0 +1,27 @@
+[server]
+domain = kwsdisplay.lan
+
+[auth]
+disable_login_form = false
+
+[auth.anonymous]
+enabled = true
+org_name = Main Org.
+org_role = Viewer
+
+[dashboards]
+min_refresh_interval = 10s
+
+[auth.generic_oauth]
+enabled = true
+name = Authentik
+allow_sign_up = true
+client_id = grafana
+client_secret = {{ stack_secrets.GRAFANA_OAUTH_CLIENT_SECRET }}
+auth_url = https://auth.burney.network/application/o/authorize/
+token_url = https://auth.burney.network/application/o/token/
+api_url = https://auth.burney.network/application/o/userinfo/
+scopes = openid profile email
+auth_style = POST
+use_pkce = true
+role_attribute_path = contains(groups, 'admins') && 'Admin' || 'Viewer'

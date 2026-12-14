@@ -1,0 +1,45 @@
+---
+# Cordon and drain the k3s server VM {{ k3s_vm }} before its Proxmox node
+# reboots. Runs kubectl on that VM. Same checks as roles/k3s_node_maintenance.
+- name: "Read k3s nodes ({{ k3s_vm }})"
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - get
+      - nodes
+      - -o
+      - >-
+        jsonpath={range .items[*]}{.metadata.name}{" "}{.status.conditions[?(@.type=="Ready")].status}{" "}{.spec.unschedulable}{"\n"}{end}
+  delegate_to: "{{ k3s_vm }}"
+  register: k3s_rows_raw
+  changed_when: false
+  check_mode: false
+
+- name: "Require every k3s node Ready and schedulable ({{ k3s_vm }})"
+  ansible.builtin.assert:
+    that:
+      - k3s_name in rows | map('first') | list
+      - rows | reject('contains', 'True') | list | length == 0
+      - rows | select('contains', 'true') | list | length == 0
+    fail_msg: "k3s cluster not healthy enough to lose {{ k3s_name }}: {{ k3s_rows_raw.stdout_lines }}"
+    quiet: true
+  vars:
+    k3s_name: "{{ hostvars[k3s_vm].proxmox_guest_name }}"
+    rows: "{{ k3s_rows_raw.stdout_lines | map('split') | list }}"
+
+- name: "Require healthy API server and etcd ({{ k3s_vm }})"
+  ansible.builtin.command: /usr/local/bin/k3s kubectl get --raw /readyz
+  delegate_to: "{{ k3s_vm }}"
+  changed_when: false
+  check_mode: false
+
+- name: "Cordon {{ hostvars[k3s_vm].proxmox_guest_name }}"
+  ansible.builtin.command: /usr/local/bin/k3s kubectl cordon {{ hostvars[k3s_vm].proxmox_guest_name }}
+  delegate_to: "{{ k3s_vm }}"
+
+- name: "Drain {{ hostvars[k3s_vm].proxmox_guest_name }}"
+  ansible.builtin.command: >-
+    /usr/local/bin/k3s kubectl drain {{ hostvars[k3s_vm].proxmox_guest_name }}
+    --ignore-daemonsets --delete-emptydir-data --timeout=300s
+  delegate_to: "{{ k3s_vm }}"

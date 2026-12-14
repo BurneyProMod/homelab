@@ -1,0 +1,46 @@
+# Jellyfin on burndev (migrated from pve-gpu CT 100, 2026-10).
+# Runs next to the media pool: no NFS hop. Transcodes on the GTX 1080 (NVENC);
+# the RTX 2060 SUPER is left to whisper/LLM work.
+#
+# Paths inside the container mirror the old Debian-package layout so the
+# absolute paths stored in jellyfin.db stay valid without rewriting.
+#
+# Deploy (on burndev):
+#   make deploy-stacks HOST=burndev STACK=jellyfin   (lives at /opt/docker/jellyfin)
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:10.11.11
+    container_name: jellyfin
+    restart: unless-stopped
+    user: 1000:1000
+    ports:
+      - 8096:8096
+      - 7359:7359/udp # client auto-discovery
+    environment:
+      - TZ=America/Chicago
+      - JELLYFIN_DATA_DIR=/var/lib/jellyfin
+      - JELLYFIN_CONFIG_DIR=/etc/jellyfin
+      - JELLYFIN_CACHE_DIR=/var/cache/jellyfin
+      - JELLYFIN_LOG_DIR=/var/log/jellyfin
+      - JELLYFIN_PublishedServerUrl=https://jellyfin.burney.network
+      - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["GPU-6f5ede30-2e37-23c8-29f0-036cf6de5a52"] # GTX 1080
+              capabilities: [gpu]
+    volumes:
+      - /home/npburney/services/jellyfin/data:/var/lib/jellyfin
+      - /home/npburney/services/jellyfin/config:/etc/jellyfin
+      - /home/npburney/services/jellyfin/cache:/var/cache/jellyfin
+      - /home/npburney/services/jellyfin/log:/var/log/jellyfin
+      # Refuse to start if the mergerfs pool is not mounted, rather than
+      # scanning an empty directory on the root SSD.
+      - type: bind
+        source: /data/pool/burntv/media
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false

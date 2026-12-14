@@ -1,0 +1,10 @@
+---
+extends: relaxed
+ignore: |
+  iac/ansible/.venv/
+  iac/ansible/collections/
+  audit/
+rules:
+  line-length: disable
+  colons: {max-spaces-after: -1}
+  indentation: {spaces: consistent, indent-sequences: whatever}

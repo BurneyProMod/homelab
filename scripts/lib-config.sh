@@ -97,11 +97,21 @@ def emit_pg_targets(d):
     for t in d.get("pg_targets", []):
         print(f"{t['blabel']} {t['ip']}")
 
+def emit_standalone_backup(d):
+    for s in d.get("standalone", []):
+        blabel = s.get("blabel", s.get("name", ""))
+        if not blabel:
+            continue
+        if not s.get("sources"):
+            continue
+        print(f"{blabel} {s.get('ip','')} {s.get('ssh_user','npburney')} {s.get('btype','native')} {s.get('bjump','-')} {s.get('sources','')}")
+
 funcs = {
     "guests": emit_guests,
     "guests-all": emit_all_guests,
     "guests-backup": emit_guests_backup,
     "pg-targets": emit_pg_targets,
+    "standalone-backup": emit_standalone_backup,
     "nodes": emit_nodes,
     "standalone": emit_standalone,
     "nas": emit_nas,
@@ -203,5 +213,14 @@ cfg_pg_targets() {
   local out
   out="$(_cfg_py pg-targets)" || true
   [ -n "$out" ] || _cfg_die "no pg targets in hosts.yaml"
+  echo "$out"
+}
+
+# cfg_standalone_backup: standalone hosts with backup fields, one per line:
+#   blabel ip ssh_user btype bjump sources
+cfg_standalone_backup() {
+  local out
+  out="$(_cfg_py standalone-backup)" || true
+  [ -n "$out" ] || _cfg_die "no backup-enabled standalone hosts in hosts.yaml"
   echo "$out"
 }

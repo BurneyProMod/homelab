@@ -1,0 +1,21 @@
+services:
+  openbao:
+    # sealedcode/uninitcode=200: a sealed vault is not "unhealthy" (a restart
+    # would not unseal it); only a dead server fails this check.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200&standbyok=true"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: openbao/openbao:2.6.1
+    container_name: openbao
+    restart: unless-stopped
+    cap_add:
+      - IPC_LOCK
+    ports:
+      - 8200:8200
+    volumes:
+      - ./config:/openbao/config
+      - ./data:/openbao/file
+    command: ["server"]

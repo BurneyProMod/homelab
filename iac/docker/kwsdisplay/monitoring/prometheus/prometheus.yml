@@ -1,0 +1,96 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'node'
+    static_configs:
+      - targets: ['node-exporter:9100']
+        labels:
+          host: 'kwsdisplay'
+  - job_name: 'windows_exporter'
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - 'tvpc.lan:9182'
+        labels:
+          host: 'tvpc'
+          os: 'windows'
+  - job_name: 'synology-snmp'
+    scrape_interval: 60s
+    scrape_timeout: 30s
+    metrics_path: /snmp
+    params:
+      module: [synology]
+      auth: [synology_v3]
+    static_configs:
+      - targets: ['192.168.1.11']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: snmp-exporter:9116
+  - job_name: 'blackbox-icmp'
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets:
+          - 192.168.1.1      # gateway (OPNsense)
+          - 1.1.1.1          # internet (Cloudflare DNS)
+          - 192.168.1.11     # synology
+          - 192.168.1.30     # pve-core
+          - 192.168.1.31     # pve-exu
+          - 192.168.1.32     # pve-gpu
+          - 192.168.1.61     # immich
+          - 192.168.1.70     # k3s-core
+          - 192.168.1.71     # k3s-exu
+          - 192.168.1.72     # k3s-gpu
+          - 192.168.1.168    # kwsdisplay
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: 'blackbox-http'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://homeassistant.lan:8123
+          - http://192.168.1.61:2283
+          - https://jellyfin.burney.network
+          - https://sonarr.burney.network
+          - https://radarr.burney.network
+          - https://lidarr.burney.network
+          - https://prowlarr.burney.network
+          - https://qbit.burney.network
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: 'kube-state-metrics'
+    static_configs:
+      - targets: ['192.168.1.70:30100', '192.168.1.71:30100', '192.168.1.72:30100']
+
+  - job_name: 'opnsense'
+    static_configs:
+      - targets: ['192.168.1.1:9100']
+
+  - job_name: 'node-hosts'
+    static_configs:
+      - targets:
+          - 192.168.1.30:9100
+          - 192.168.1.31:9100
+          - 192.168.1.32:9100
+          - 192.168.1.50:9100

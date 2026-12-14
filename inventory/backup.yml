@@ -1,0 +1,33 @@
+---
+# App-data backup runner settings that are not per-host.
+# Per-host backup fields (label, type, sources) live on each host/guest in
+# inventory/hosts.yml under `backup:`. scripts/render-backup-config.py merges
+# both into config/hosts.yaml, the manifest backup-app-data.sh reads.
+
+network:
+  gateway: 192.168.1.1
+  dns: 192.168.1.1
+  caddy_vip: 192.168.1.10
+
+nas:
+  host: synology
+  ip: 192.168.1.11
+  share: /volume1/homelab
+  mount_paths:
+    pve: /mnt/synology/homelab
+    burndev: /mnt/syn
+  backup_root: backups/homelab
+
+# Postgres-dump targets (pg_dumpall). Must match a backup label in hosts.yml.
+pg_targets: [immich, paperless, authentik]
+
+k3s:
+  server: k3s-exu                  # initial control-plane
+  kubeconfig: /etc/rancher/k3s/k3s.yaml
+  storage_class: local-path
+
+backup:
+  runner: operations              # LXC 115 runs the app-data backup
+  ssh_key: ~/.ssh/id_ed25519_backup
+  runner_uid: 100000              # unprivileged LXC root on the NAS NFS mount
+  schedule: "0 4 * * *"           # LXC 115 root crontab

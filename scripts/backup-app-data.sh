@@ -36,7 +36,26 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8)
 RSYNC_SSH="ssh ${SSH_OPTS[*]}"
 
 FAILURES=0
-warn() { log "  WARN: $*"; FAILURES=$((FAILURES + 1)); }
+# Per-target failure tracking: every warn() marks the target being processed,
+# so the status file can report how many targets completed cleanly.
+declare -A FAILED_TARGETS=()
+CUR_TARGET=""
+TOTAL_TARGETS=0
+warn() {
+  log "  WARN: $*"
+  FAILURES=$((FAILURES + 1))
+  [ -n "$CUR_TARGET" ] && FAILED_TARGETS["$CUR_TARGET"]=1
+  return 0
+}
+begin_target() { CUR_TARGET="$1"; TOTAL_TARGETS=$((TOTAL_TARGETS + 1)); }
+# mark_done dir: stamp a cleanly completed target. Monitoring reads the stamp
+# because rsync -a keeps source mtimes, so file times alone look stale.
+mark_done() {
+  $DRY_RUN && return 0
+  [ -n "${FAILED_TARGETS[$CUR_TARGET]:-}" ] && return 0
+  mkdir -p "$1"
+  date +%s > "$1/.last-success.tmp" && mv -f "$1/.last-success.tmp" "$1/.last-success"
+}
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"; }
 
@@ -67,6 +86,15 @@ while read -r blabel ip; do
   PG_TARGETS+=("$blabel|root@$ip")
 done < <(cfg_pg_targets)
 
+# standalone hosts (e.g. burndev) come from hosts.yaml standalone section.
+# format: blabel|target|ssh_user|jump|type|sources
+STANDALONE=()
+while read -r blabel ip ssh_user btype bjump sources; do
+  [ -n "$blabel" ] || continue
+  [ -n "$ip" ] || continue
+  STANDALONE+=("$blabel|$ssh_user@$ip|$ssh_user|$bjump|$btype|$sources")
+done < <(cfg_standalone_backup)
+
 # k3s nodes come from hosts.yaml guests with role=k3s.
 K3S_NODES=()
 while read -r g; do
@@ -77,6 +105,13 @@ while read -r g; do
   [ "$local_role" = "k3s" ] || continue
   K3S_NODES+=("$local_name|npburney@$local_ip")
 done < <(cfg_guests)
+
+# Safety: a configuration-reader failure or an empty inventory must not be
+# reported as a successful backup. If we discover nothing to back up, abort.
+if [ ${#GUESTS[@]} -eq 0 ] && [ ${#PG_TARGETS[@]} -eq 0 ] && [ ${#STANDALONE[@]} -eq 0 ] && [ ${#K3S_NODES[@]} -eq 0 ]; then
+  log "ERROR: no backup targets discovered (config/hosts.yaml empty or unreadable). Aborting."
+  exit 1
+fi
 
 ssh_run() { # target [jump] command...
   local target="$1" jump="$2"; shift 2
@@ -138,6 +173,7 @@ pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
 for entry in "${GUESTS[@]}"; do
   IFS='|' read -r label target jump type sources <<< "$entry"
   base="$BACKUP_ROOT/$type/$label"
+  begin_target "guest:$label"
   log "== $label ($target) =="
   stop_again=()   # compose files to restart after copying
   if [ "$type" = "docker" ] && ! pg_label "$label" && ! $DRY_RUN; then
@@ -186,6 +222,49 @@ for entry in "${GUESTS[@]}"; do
       fi
     done
   fi
+  mark_done "$base"
+done
+
+# ── Standalone hosts (burndev, etc.) ──────────────────────────────────────────
+# Processed separately: containers are NOT stopped, so production workloads on
+# bare-metal/standalone hosts stay up. Only bind-mounted config/data dirs are
+# copied.
+
+for entry in "${STANDALONE[@]}"; do
+  IFS='|' read -r label target ssh_user jump type sources <<< "$entry"
+  base="$BACKUP_ROOT/$type/$label"
+  begin_target "standalone:$label"
+  log "== $label ($target) =="
+  for src in $sources; do
+    # "sqlite:/path/to/file.db" takes a consistent online snapshot with the
+    # SQLite backup API on the host, then copies the snapshot (a plain rsync of
+    # a live database can capture a torn write).
+    if [[ "$src" == sqlite:* ]]; then
+      db="${src#sqlite:}"
+      dest="$base/sqlite_$(dir_slug "$db")"
+      snap=".cache/homelab-backup/$(basename "$db")"
+      mkdir -p "$dest"
+      log "  sqlite snapshot $db -> $dest"
+      if ! $DRY_RUN; then
+        if ! ssh_run "$target" "$jump" "mkdir -p .cache/homelab-backup && python3 -c 'import sqlite3,sys; s=sqlite3.connect(\"file:\"+sys.argv[1]+\"?mode=ro\", uri=True); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()' '$db' '$snap'" 2>>"$LOG_FILE"; then
+          warn "sqlite snapshot failed for $db"
+        elif ! rsync -a --no-owner --no-group -e "ssh ${SSH_OPTS[*]}" "$target:$snap" "$dest/" 2>>"$LOG_FILE"; then
+          warn "rsync of sqlite snapshot failed for $db"
+        fi
+      fi
+      continue
+    fi
+    dest="$base/$(dir_slug "$src")"
+    mkdir -p "$dest"
+    log "  rsync $src -> $dest"
+    if ! $DRY_RUN; then
+      if ! rsync_from "$target" "$jump" "$src" "$dest" 2>>"$LOG_FILE"; then
+        warn "rsync failed for $src (host down or path missing?)"
+      fi
+      capture_owners "$target" "$jump" "$src" "$dest"
+    fi
+  done
+  mark_done "$base"
 done
 
 # ── Postgres dumps ────────────────────────────────────────────────────────────
@@ -193,6 +272,7 @@ done
 for entry in "${PG_TARGETS[@]}"; do
   IFS='|' read -r label target <<< "$entry"
   jump="-"   # all pg guests are on the LAN (no jump needed)
+  begin_target "postgres:$label"
   log "== $label: postgres dump =="
   if $DRY_RUN; then
     continue
@@ -231,6 +311,7 @@ for entry in "${K3S_NODES[@]}"; do
   IFS='|' read -r label target <<< "$entry"
   dest="$BACKUP_ROOT/k8s/$label"
   mkdir -p "$dest"
+  begin_target "k3s:$label"
   log "== k3s PVCs: $label ($target) =="
   if $DRY_RUN; then
     continue
@@ -259,11 +340,13 @@ for entry in "${K3S_NODES[@]}"; do
       "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
     warn "ownership manifest failed for k3s $label"
   fi
-  # Restore original replica counts.
+  # Restore original replica counts. ssh must not read from stdin here or it
+  # will consume the rest of the replica list and only the first workload is
+  # scaled back up.
   while read -r ns kind name replicas; do
     [ -z "$ns" ] && continue
     kind="$(echo "$kind" | tr '[:upper:]' '[:lower:]')"
-    if ! ssh "${SSH_OPTS[@]}" "$target" \
+    if ! ssh -n "${SSH_OPTS[@]}" "$target" \
         "sudo kubectl -n $ns scale $kind $name --replicas=$replicas 2>/dev/null"; then
       warn "could not scale $ns/$name back to $replicas on $label"
     fi
@@ -272,13 +355,55 @@ for entry in "${K3S_NODES[@]}"; do
 done
 
 if $DRY_RUN; then
-  log "Dry run complete (nothing written)"
+  log "Dry run complete: ${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone hosts, ${#PG_TARGETS[@]} postgres targets, ${#K3S_NODES[@]} k3s nodes (nothing written)"
   exit 0
 fi
 
 SIZE="$(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1)"
+NOW_EPOCH="$(date +%s)"
+EXPECTED_TARGETS=$(( ${#GUESTS[@]} + ${#STANDALONE[@]} + ${#PG_TARGETS[@]} + ${#K3S_NODES[@]} ))
+FAILED_LIST="$(printf '%s\n' "${!FAILED_TARGETS[@]}" | sort | tr '\n' ' ')"
+COMPLETED_TARGETS=$(( EXPECTED_TARGETS - ${#FAILED_TARGETS[@]} ))
+# Every expected target must have been reached, or the run ended early.
+[ "$TOTAL_TARGETS" -lt "$EXPECTED_TARGETS" ] && COMPLETED_TARGETS=$(( TOTAL_TARGETS - ${#FAILED_TARGETS[@]} ))
+SUCCESS=1
 if [ "$FAILURES" -gt 0 ]; then
-  log "App-data backup FINISHED WITH $FAILURES FAILURES ($SIZE on disk)"
+  log "App-data backup FINISHED WITH $FAILURES FAILURES in ${#FAILED_TARGETS[@]} of $EXPECTED_TARGETS targets: $FAILED_LIST(${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone, ${#PG_TARGETS[@]} pg, ${#K3S_NODES[@]} k3s; $SIZE on disk)"
+  SUCCESS=0
+else
+  log "App-data backup complete (${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone, ${#PG_TARGETS[@]} pg, ${#K3S_NODES[@]} k3s; $SIZE on disk)"
+fi
+
+# Write machine-readable status for the monitoring collector.
+# last_success only moves on a clean run; a failed run keeps the previous value
+# so the "stale" alert measures time since the last good backup.
+STATUS_FILE="$NAS_ROOT/backups/homelab/backup-status.json"
+LAST_SUCCESS="$NOW_EPOCH"
+if [ "$SUCCESS" -eq 0 ]; then
+  LAST_SUCCESS="$(python3 -c 'import json,sys
+try: print(int(json.load(open(sys.argv[1])).get("last_success", 0)))
+except Exception: print(0)' "$STATUS_FILE")"
+fi
+mkdir -p "$NAS_ROOT/backups/homelab"
+# Write to a temp file and rename: the runner may not own an existing status
+# file (root squash on the NAS), but it can always replace it in its directory.
+cat > "$STATUS_FILE.tmp.$$" <<EOF
+{
+  "last_attempt": $NOW_EPOCH,
+  "last_success": $LAST_SUCCESS,
+  "success": $SUCCESS,
+  "expected_targets": $EXPECTED_TARGETS,
+  "completed_targets": $COMPLETED_TARGETS,
+  "failures": $FAILURES,
+  "guests": ${#GUESTS[@]},
+  "standalone": ${#STANDALONE[@]},
+  "postgres": ${#PG_TARGETS[@]},
+  "k3s_nodes": ${#K3S_NODES[@]},
+  "failed_targets": "$(echo "$FAILED_LIST" | sed 's/ *$//')"
+}
+EOF
+mv -f "$STATUS_FILE.tmp.$$" "$STATUS_FILE"
+
+if [ "$SUCCESS" -eq 0 ]; then
   exit 1
 fi
-log "App-data backup complete ($SIZE on disk)"
