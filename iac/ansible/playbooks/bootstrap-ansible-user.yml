@@ -1,0 +1,46 @@
+# Create the privileged "ansible" account on every Linux host.
+#
+# Run once, from a machine with existing root/sudo access (e.g. burndev):
+#   cd iac/ansible
+#   ansible-playbook -i inventory/bootstrap.yml playbooks/bootstrap-ansible-user.yml --ask-become-pass
+# (The become password is only used for the bootstrap_sudo hosts; press Enter
+# for root hosts if prompted separately.)
+#
+# Result per host: sudo installed, a key-only "ansible" user with a locked
+# password, the keys in files/ansible_authorized_keys, and passwordless sudo
+# via /etc/sudoers.d/ansible. svc-agent is not touched.
+- name: Bootstrap ansible admin user
+  hosts: all
+  become: true
+  vars:
+    admin_user: "{{ ansible_admin_user | default('ansible') }}"
+  tasks:
+    - name: Install sudo
+      ansible.builtin.apt:
+        name: sudo
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create admin user with a locked password
+      ansible.builtin.user:
+        name: "{{ admin_user }}"
+        shell: /bin/bash
+        create_home: true
+        password: "!"
+        update_password: always
+
+    - name: Install authorized keys
+      ansible.posix.authorized_key:
+        user: "{{ admin_user }}"
+        key: "{{ lookup('ansible.builtin.file', playbook_dir + '/../files/ansible_authorized_keys') }}"
+        exclusive: true
+
+    - name: Grant passwordless sudo
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/{{ admin_user }}"
+        content: "{{ admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s

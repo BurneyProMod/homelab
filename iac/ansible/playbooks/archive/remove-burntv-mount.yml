@@ -1,0 +1,62 @@
+# ARCHIVED 2026-12-11: do not run. /mnt/burntv is in use; see archive/README.md.
+#
+# Remove the retired /mnt/burntv NFS mount (burndev 192.168.1.50:/) from the
+# Proxmox nodes. It is an /etc/fstab entry with x-systemd.automount and is
+# currently failing on all three nodes.
+#
+#   ansible-playbook playbooks/remove-burntv-mount.yml --check --diff
+#   ansible-playbook playbooks/remove-burntv-mount.yml
+#
+# Aborts on a node if any guest config or Proxmox storage still references
+# /mnt/burntv.
+- name: Remove /mnt/burntv mount
+  hosts: proxmox
+  remote_user: "{{ ansible_admin_user }}"
+  become: true
+  vars:
+    ansible_ssh_private_key_file: "{{ ansible_admin_key }}"
+    mount_path: /mnt/burntv
+  tasks:
+    - name: Look for guests or storage that still use the mount
+      ansible.builtin.shell: >-
+        grep -l {{ mount_path }} /etc/pve/storage.cfg /etc/pve/lxc/*.conf /etc/pve/qemu-server/*.conf 2>/dev/null || true
+      register: burntv_users
+      changed_when: false
+      check_mode: false
+
+    - name: Stop if anything still references the mount
+      ansible.builtin.assert:
+        that: burntv_users.stdout | length == 0
+        fail_msg: "{{ mount_path }} is still referenced by: {{ burntv_users.stdout_lines | join(', ') }}"
+        quiet: true
+
+    - name: Stop the automount and mount units
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+      loop:
+        - mnt-burntv.automount
+        - mnt-burntv.mount
+      failed_when: false
+
+    - name: Remove the fstab entry and unmount
+      ansible.posix.mount:
+        path: "{{ mount_path }}"
+        state: absent
+
+    - name: Remove the fstab comment for the retired mount
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "# burndev burntv media pool"
+        state: absent
+
+    - name: Reload systemd so the generated units disappear
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: Clear the failed state
+      ansible.builtin.command: systemctl reset-failed mnt-burntv.mount mnt-burntv.automount
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode

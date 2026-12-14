@@ -1,0 +1,12 @@
+---
+# Kubernetes node name of this host (k3s registers the hostname).
+k3s_node_name: "{{ ansible_hostname }}"
+k3s_kubectl: /usr/local/bin/k3s kubectl
+k3s_drain_timeout: 300s
+k3s_node_ready_timeout: 300s
+# Seconds to wait, after uncordon, for every pod in the cluster to be running.
+k3s_pods_settle_timeout: 600
+# Reboot the drained node when packages ask for it (/var/run/reboot-required).
+# Off by default, like the rest of the update run; turn on for a reboot window.
+k3s_maintenance_reboot: false
+k3s_reboot_timeout: 900

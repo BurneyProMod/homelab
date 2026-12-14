@@ -1,0 +1,621 @@
+apiVersion: 1
+# PAUSED since 2026-10-23 (the rules matched no data and fired constantly).
+# Root cause fixed 2026-12-11: Prometheus scrapes burndev as job="node-hosts",
+# so the collector's own job label arrives as exported_job; selectors below use it.
+# Keep isPaused: true until the alert destination is decided, then deploy.
+
+groups:
+  - orgId: 1
+    name: homelab-backups
+    folder: Backups
+    interval: 1m
+    rules:
+      # ── App-data backup ──────────────────────────────────────────────────────
+      - uid: backup-app-data-failure
+        isPaused: true
+        title: App-data backup failed
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: homelab_backup_success{exported_job="app-data"} == 0
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: App-data backup failed
+          description: The app-data backup job reported failure or its status is missing.
+        labels:
+          severity: critical
+          homelab: backup
+
+      - uid: backup-app-data-stale
+        isPaused: true
+        title: App-data backup is stale
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: time() - homelab_backup_last_success_seconds{exported_job="app-data"} > 100800
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          summary: App-data backup is stale
+          description: No successful app-data backup in the last 28 hours.
+        labels:
+          severity: critical
+          homelab: backup
+
+      - uid: backup-app-data-incomplete
+        isPaused: true
+        title: App-data backup incomplete
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: homelab_backup_completed_targets{exported_job="app-data"} < homelab_backup_expected_targets{exported_job="app-data"}
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: App-data backup incomplete
+          description: Some expected app-data backup targets were not completed.
+        labels:
+          severity: warning
+          homelab: backup
+
+      # ── Proxmox vzdump per node ──────────────────────────────────────────────
+      - uid: backup-vzdump-failure
+        isPaused: true
+        title: Proxmox vzdump failed
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: homelab_backup_success{exported_job=~"vzdump-.*"} == 0
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: Proxmox vzdump failed
+          description: A scheduled Proxmox vzdump job reported failure or is missing.
+        labels:
+          severity: critical
+          homelab: backup
+
+      - uid: backup-vzdump-stale
+        isPaused: true
+        title: Proxmox vzdump is stale
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: time() - homelab_backup_last_success_seconds{exported_job=~"vzdump-.*"} > 100800
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          summary: Proxmox vzdump is stale
+          description: No successful vzdump backup in the last 28 hours.
+        labels:
+          severity: critical
+          homelab: backup
+
+      - uid: backup-vzdump-incomplete
+        isPaused: true
+        title: Proxmox vzdump incomplete
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: homelab_backup_completed_guests{exported_job=~"vzdump-.*"} < homelab_backup_expected_guests{exported_job=~"vzdump-.*"}
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: Proxmox vzdump incomplete
+          description: Some expected Proxmox guests were not backed up in the latest run.
+        labels:
+          severity: warning
+          homelab: backup
+
+      # ── Host / service config backups ────────────────────────────────────────
+      - uid: backup-config-stale
+        isPaused: true
+        title: Host or service config backup is stale
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: time() - homelab_backup_last_success_seconds{exported_job=~"burndev-config|kwsdisplay-config|grafana-db|homeassistant"} > 100800
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          summary: Host or service config backup is stale
+          description: No successful config backup in the last 28 hours.
+        labels:
+          severity: warning
+          homelab: backup
+
+      # ── Infrastructure / collector health ────────────────────────────────────
+      - uid: backup-storage-low
+        isPaused: true
+        title: Backup storage is low
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: homelab_backup_storage_free_bytes / homelab_backup_storage_total_bytes < 0.1
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: OK
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: Backup storage is low
+          description: Less than 10% free space remains on the backup storage.
+        labels:
+          severity: warning
+          homelab: backup
+
+      - uid: backup-collector-stale
+        isPaused: true
+        title: Backup metrics collector is not running
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: time() - homelab_backup_collector_last_run_seconds > 600
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 2m
+        annotations:
+          summary: Backup metrics collector is not running
+          description: The backup metrics collector has not run in the last 10 minutes.
+        labels:
+          severity: critical
+          homelab: backup
+
+      - uid: backup-textfile-scrape-error
+        isPaused: true
+        title: Node-exporter textfile scrape error
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: PBFA97CFB590B2093
+            relativeTimeRange:
+              from: 300
+              to: 0
+            model:
+              refId: A
+              expr: node_textfile_scrape_error == 1
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+        noDataState: OK
+        execErrState: Alerting
+        for: 1m
+        annotations:
+          summary: Node-exporter textfile scrape error
+          description: node-exporter failed to read the backup metrics textfile.
+        labels:
+          severity: warning
+          homelab: backup
+
+  # Self-healing / drift detection (2026-12-12). Not paused: with no contact
+  # point configured these only show state in Grafana (no notifications).
+  - orgId: 1
+    name: homelab-health
+    folder: Homelab
+    interval: 1m
+    rules:
+    - uid: homelab-check-failed
+      title: Homelab nightly check failed
+      condition: B
+      data:
+      - refId: A
+        datasourceUid: PBFA97CFB590B2093
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          expr: homelab_check_success == 0
+      - refId: B
+        datasourceUid: __expr__
+        model:
+          refId: B
+          type: threshold
+          expression: A
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0
+            operator:
+              type: and
+      noDataState: OK
+      execErrState: Error
+      for: 5m
+      annotations:
+        summary: Homelab nightly check failed
+        description: 'Check {{ $labels.check }} in scripts/homelab-health-check.sh failed. Log: ~/.local/state/homelab/health/{{ $labels.check }}.log on burndev.'
+      labels:
+        severity: warning
+        homelab: health
+    - uid: homelab-health-stale
+      title: Homelab health checks not running
+      condition: B
+      data:
+      - refId: A
+        datasourceUid: PBFA97CFB590B2093
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          expr: time() - homelab_health_last_run_timestamp > 129600
+      - refId: B
+        datasourceUid: __expr__
+        model:
+          refId: B
+          type: threshold
+          expression: A
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0
+            operator:
+              type: and
+      noDataState: Alerting
+      execErrState: Error
+      for: 5m
+      annotations:
+        summary: Homelab health checks not running
+        description: scripts/homelab-health-check.sh has not reported for 36h (cron on burndev, or the metrics file is missing).
+      labels:
+        severity: warning
+        homelab: health
+    - uid: homelab-containers-unhealthy
+      title: Unhealthy containers
+      condition: B
+      data:
+      - refId: A
+        datasourceUid: PBFA97CFB590B2093
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          expr: homelab_containers_unhealthy > 0
+      - refId: B
+        datasourceUid: __expr__
+        model:
+          refId: B
+          type: threshold
+          expression: A
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0
+            operator:
+              type: and
+      noDataState: OK
+      execErrState: Error
+      for: 10m
+      annotations:
+        summary: Unhealthy containers
+        description: '{{ $labels.host }} has unhealthy containers that autoheal did not fix.'
+      labels:
+        severity: warning
+        homelab: health
+    - uid: homelab-guest-stopped
+      title: Proxmox guest with onboot=1 is stopped
+      condition: B
+      data:
+      - refId: A
+        datasourceUid: PBFA97CFB590B2093
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          expr: homelab_guest_stopped_onboot == 1
+      - refId: B
+        datasourceUid: __expr__
+        model:
+          refId: B
+          type: threshold
+          expression: A
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0
+            operator:
+              type: and
+      noDataState: OK
+      execErrState: Error
+      for: 30m
+      annotations:
+        summary: Proxmox guest with onboot=1 is stopped
+        description: Guest {{ $labels.vmid }} ({{ $labels.name }}) on {{ $labels.node }} is stopped although onboot=1.
+      labels:
+        severity: warning
+        homelab: health
+    - uid: homelab-guest-autostart-failed
+      title: Guest autostart failed
+      condition: B
+      data:
+      - refId: A
+        datasourceUid: PBFA97CFB590B2093
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          expr: homelab_guest_autostart_failed > 0
+      - refId: B
+        datasourceUid: __expr__
+        model:
+          refId: B
+          type: threshold
+          expression: A
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0
+            operator:
+              type: and
+      noDataState: OK
+      execErrState: Error
+      for: 1m
+      annotations:
+        summary: Guest autostart failed
+        description: homelab-guest-autostart could not start a guest on {{ $labels.node }}; see journalctl -t homelab-guest-autostart.
+      labels:
+        severity: critical
+        homelab: health
+    - uid: homelab-host-down
+      title: Host not answering ping
+      condition: B
+      data:
+      - refId: A
+        datasourceUid: PBFA97CFB590B2093
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          expr: probe_success{job="blackbox-icmp"} == 0
+      - refId: B
+        datasourceUid: __expr__
+        model:
+          refId: B
+          type: threshold
+          expression: A
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0
+            operator:
+              type: and
+      noDataState: OK
+      execErrState: Error
+      for: 5m
+      annotations:
+        summary: Host not answering ping
+        description: '{{ $labels.instance }} has not answered ICMP for 5 minutes.'
+      labels:
+        severity: critical
+        homelab: health
+    - uid: homelab-disk-full
+      title: Filesystem over 85% full
+      condition: B
+      data:
+      - refId: A
+        datasourceUid: PBFA97CFB590B2093
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          expr: 1 - node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs"} / node_filesystem_size_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nfs.*|cifs"} > 0.85
+      - refId: B
+        datasourceUid: __expr__
+        model:
+          refId: B
+          type: threshold
+          expression: A
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0
+            operator:
+              type: and
+      noDataState: OK
+      execErrState: Error
+      for: 30m
+      annotations:
+        summary: Filesystem over 85% full
+        description: '{{ $labels.instance }} {{ $labels.mountpoint }} is over 85% full.'
+      labels:
+        severity: warning
+        homelab: health

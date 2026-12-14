@@ -6,8 +6,8 @@ web services. Live as of 2026-08-07.
 ## Architecture
 
 - **Nodes**: caddy 103 (pve-core, 192.168.1.42, keepalived prio 150) + caddy 101
-  (pve-gpu, 192.168.1.40, prio 100), both Debian 13, caddy 2.11.4 (built with
-  `caddy-dns/cloudflare`), identical `Caddyfile`.
+  (pve-gpu, 192.168.1.40, prio 100), both Debian 13, caddy 2.11.9 (built with
+  `caddy-dns/cloudflare`, installed at `/usr/local/bin/caddy`), identical `Caddyfile`.
 - **VIP**: keepalived shares **192.168.1.10** (VRRPv3, unicast, no auth).
   Failover ~8s verified both directions.
 - **Names**: all services live on `*.burney.network`. LE certs via Cloudflare
@@ -20,14 +20,42 @@ web services. Live as of 2026-08-07.
 
 ## Deployment
 
+Use the repository as the source of truth:
+
+```bash
+# Stage config on both nodes (no service restart)
+bash scripts/deploy-caddy.sh
+
+# Apply staged config by reloading services
+bash scripts/deploy-caddy.sh --reload
+```
+
+`scripts/deploy-caddy.sh` copies the `Caddyfile`, helper scripts, systemd units,
+and per-node `keepalived.conf` from this directory to LXC 103 and 101. It
+installs `/etc/caddy/caddy.env` from `~/.secrets/docker-caddy.env`, validates
+the Caddyfile, and optionally reloads services. The systemd drop-in uses the
+custom binary for start and reload and omits `--environ`, which otherwise logs
+the environment (including secrets) at startup.
+
+Secrets (`CLOUDFLARE_API_TOKEN`, `PI_BASIC_AUTH_HASH`) live in
+`~/.secrets/docker-caddy.env`. Use `config/caddy/env.example` as a template.
+Values containing `$` must be single-quoted so bash/systemd do not interpret
+the dollar signs.
+
+The `pi.burney.network` block loads the basic-auth hash via
+`{$PI_BASIC_AUTH_HASH}`. Caddy's `basic_auth` directive uses bcrypt by default.
+
+### Manual deployment steps (for rebuilds)
+
 1. Build caddy with the cloudflare module (both nodes):
-   `xcaddy build --with github.com/caddy-dns/cloudflare`, install to `/usr/bin/caddy`.
+   `xcaddy build --with github.com/caddy-dns/cloudflare`, install to
+   `/usr/local/bin/caddy`. Keep the apt-owned `/usr/bin/caddy` separate so
+   package upgrades cannot replace the custom service binary.
 2. Copy `Caddyfile` to `/etc/caddy/Caddyfile` on both nodes.
-3. Copy `env.example` to `/etc/caddy/.env` on both nodes; fill
-   `CLOUDFLARE_API_TOKEN` and `PI_BASIC_AUTH_HASH`. Load via
-   `EnvironmentFile=/etc/caddy/.env` in the caddy unit (chmod 600).
-4. Deploy `keepalived.conf` per node (see `keepalived.conf.example` for the four
-   per-node lines) + `check_caddy.sh` to `/usr/local/sbin/`.
+3. Copy secrets to `/etc/caddy/caddy.env` on both nodes (chmod 600). Load via
+   `EnvironmentFile=/etc/caddy/caddy.env` in the caddy unit drop-in.
+4. Deploy `keepalived.conf` per node (see `keepalived.conf.example`) +
+   `check_caddy.sh` to `/usr/local/sbin/`.
 5. Deploy `crossroutes.sh` + `crossroute.service` (systemd oneshot) so each node
    reaches the sibling node's isolated net during failover. Requires
    `net.ipv4.ip_forward=1` on pve-core.

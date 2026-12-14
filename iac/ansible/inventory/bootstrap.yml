@@ -1,0 +1,43 @@
+# One-off inventory for playbooks/bootstrap-ansible-user.yml.
+#
+# The bootstrap must run with an account that is already root (or can sudo)
+# on each host, from a machine that holds that account's key (e.g. burndev).
+# It connects by address because the ansible account does not exist yet. Every
+# address must be recorded in the repository's inventory/hosts.yml (checked by
+# make validate via scripts/check-ansible-inventory.py).
+#
+# bootstrap_root: hosts reachable as root directly (Proxmox nodes and LXCs).
+# bootstrap_sudo: hosts reached as npburney with a sudo password
+#                 (run with --ask-become-pass).
+all:
+  children:
+    bootstrap_root:
+      vars:
+        ansible_user: root
+        # Already root, and most of these hosts have no sudo yet.
+        ansible_become: false
+      hosts:
+        pve-core:    { ansible_host: 192.168.1.30 }
+        pve-exu:     { ansible_host: 192.168.1.31 }
+        pve-gpu:     { ansible_host: 192.168.1.32 }
+        caddy-core:  { ansible_host: 192.168.1.42 }
+        caddy-gpu:   { ansible_host: 192.168.1.40 }
+        identity:    { ansible_host: 192.168.1.60 }
+        authentik:   { ansible_host: 192.168.1.66 }
+        operations:  { ansible_host: 192.168.1.65 }
+        homelable:   { ansible_host: 192.168.1.121 }
+        docker-apps: { ansible_host: 192.168.1.62 }
+        archives:    { ansible_host: 192.168.1.63 }
+        paperless:   { ansible_host: 192.168.1.67 }
+        immich:      { ansible_host: 192.168.1.61 }
+        scrutiny:    { ansible_host: 192.168.1.69 }
+    bootstrap_sudo:
+      vars:
+        ansible_user: npburney
+      hosts:
+        k3s-core:   { ansible_host: 192.168.1.70 }
+        k3s-exu:    { ansible_host: 192.168.1.71 }
+        k3s-gpu:    { ansible_host: 192.168.1.72 }
+        burndev:    { ansible_host: 192.168.1.50 }
+        kwsdisplay: { ansible_host: 192.168.1.168 }
+        kws-rpi-1:  { ansible_host: 192.168.1.125 }

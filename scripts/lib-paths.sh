@@ -5,4 +5,9 @@
 
 : "${NAS_ROOT:=/mnt/synology/homelab}"
 REPO_MIRROR="$NAS_ROOT/repo"
-BACKUP_ROOT="$NAS_ROOT/backups/homelab"
+# Old backup directories under $NAS_ROOT/backups/homelab/ were created with
+# mixed ownership (some files owned by NFS server root) and the unprivileged
+# LXC runner can no longer write into them. The "current" subdirectory is owned
+# entirely by the runner, so backups can proceed without deleting the historical
+# sets in the parent directory.
+BACKUP_ROOT="$NAS_ROOT/backups/homelab/current"

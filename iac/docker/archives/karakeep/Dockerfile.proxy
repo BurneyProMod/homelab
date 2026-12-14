@@ -1,0 +1,8 @@
+FROM python:3-alpine
+COPY proxy.py /proxy.py
+RUN mkdir -p /var/log
+ENV OLLAMA_TARGET=http://192.168.1.50:11434
+ENV PROXY_PORT=11435
+ENV PROXY_LOG=/var/log/karakeep-prompts.jsonl
+EXPOSE 11435
+CMD ["python3", "/proxy.py"]

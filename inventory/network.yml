@@ -1,0 +1,227 @@
+---
+inventory_version: "2026-10-22"
+last_verified: "2026-10-22"
+last_audit: "2026-10-10"
+
+wan:
+  upstream: Internet
+  router: OPNsense
+  notes: External exposure via WireGuard only (per docs; not verified)
+
+dns:
+  primary:
+    server: 192.168.1.1
+    role: OPNsense Unbound
+  overrides:
+    - zone: "*.burney.network"
+      target: 192.168.1.10
+      note: DNS override to keepalived VIP
+  dhcp: OPNsense
+  verified: "2026-10-22"
+
+lan:
+  cidr: 192.168.1.0/24
+  gateway: 192.168.1.1
+  mtu: 1500
+  speed: 1 GbE
+  switching: unmanaged
+  verified: "2026-10-22"
+
+vip:
+  address: 192.168.1.10
+  service: "*.burney.network"
+  mechanism: keepalived
+  nodes:
+    - master: lxc-103 on pve-core
+    - backup: lxc-101 on pve-gpu
+  verified: "2026-10-22"
+
+# Isolated host-only bridges (not true VLANs)
+isolated_bridges:
+  - name: vmbr1
+    cidr: 10.30.0.0/24
+    gateway: 10.30.0.1
+    nodes:
+      - pve-core
+      - pve-gpu
+    note: Isolated per-host; MASQUERADE to LAN. Still configured but no guests attached after media-stack migration to burndev.
+    verified: "2026-10-22"
+
+  - name: vmbr2
+    cidr: 10.31.0.0/24
+    gateway: 10.31.0.1
+    nodes:
+      - pve-core
+    note: Isolated host-only bridge for picode/homelable
+    verified: "2026-10-22"
+
+# Known static/reserved addresses
+addresses:
+  - ip: 192.168.1.1
+    host: OPNsense
+    note: router
+    verified: "2026-10-10"
+
+  - ip: 192.168.1.10
+    host: keepalived VIP
+    note: Caddy pair
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.11
+    host: synology
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.30
+    host: pve-core
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.31
+    host: pve-exu
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.32
+    host: pve-gpu
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.40
+    host: lxc-101 (Caddy backup)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.42
+    host: lxc-103 (Caddy master)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.50
+    host: burndev
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.60
+    host: lxc-110 (identity)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.61
+    host: lxc-111 (immich)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.62
+    host: lxc-112 (docker-apps)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.63
+    host: lxc-113 (archives)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.64
+    host: lxc-114 (files)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.65
+    host: lxc-115 (operations)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.66
+    host: lxc-118 (authentik)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.67
+    host: lxc-119 (paperless)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.68
+    host: lxc-123 (stash)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.69
+    host: lxc-124 (scrutiny)
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.70
+    host: k3s-core
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.71
+    host: k3s-exu
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.72
+    host: k3s-gpu
+    verified: "2026-10-22"
+
+  - ip: 192.168.1.125
+    host: kws-rpi-1 (UniFi)
+    verified: assumed
+
+  - ip: 192.168.1.129
+    host: homeassistant
+    verified: assumed
+
+  - ip: 192.168.1.168
+    host: kwsdisplay
+    verified: "2026-10-22"
+
+k3s_nodeports:
+  - port: 30081
+    service: Trilium
+  - port: 30082
+    service: code-server
+  - port: 30083
+    service: Kanboard
+  - port: 30084
+    service: Omni-Tools
+  - port: 30085
+    service: Homarr
+  - port: 30086
+    service: Homebox
+  - port: 30087
+    service: Manyfold
+  - port: 30088
+    service: changedetection
+  - port: 30100
+    service: kube-state-metrics
+k3s_nodeports_verified: "2026-10-22"
+
+public_hosts:
+  - host: auth.burney.network
+    backend: lxc-118:9000
+    auth: none (it is the auth provider)
+    verified: "2026-10-22"
+
+  - host: home.burney.network
+    backend: k3s-gpu:30085
+    auth: forward-auth
+    verified: "2026-10-22"
+
+  - host: paperless.burney.network
+    backend: lxc-119:8000
+    auth: forward-auth
+    verified: "2026-10-22"
+
+  - host: scrutiny.burney.network
+    backend: lxc-124:8080
+    auth: forward-auth
+    verified: "2026-10-22"
+
+  - host: stash.burney.network
+    backend: lxc-123:9999
+    auth: forward-auth
+    verified: "2026-10-22"
+
+  - host: files.burney.network
+    backend: lxc-114:8085
+    auth: forward-auth
+    verified: "2026-10-22"
+
+  - host: grafana.burney.network
+    backend: kwsdisplay:3000
+    auth: forward-auth
+    verified: "2026-10-22"
+
+  - host: homelable.burney.network
+    backend: lxc-104:3000
+    auth: none
+    verified: "2026-10-22"
+
+  - host: jellyfin.burney.network
+    backend: burndev:8096
+    auth: forward-auth
+    verified: "2026-10-22"

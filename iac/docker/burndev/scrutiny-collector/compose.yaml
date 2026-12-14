@@ -1,0 +1,26 @@
+# Scrutiny SMART collector for burndev's disks; reports to the hub on CT 124.
+# Disks are mapped by stable /dev/disk/by-id paths so a removed or renamed
+# disk cannot stop the container (a hardcoded /dev/sdg did, 2026-10-11).
+# When a disk is added or removed, update the devices list.
+name: scrutiny-collector
+services:
+  collector:
+    image: ghcr.io/analogj/scrutiny:latest-collector
+    container_name: scrutiny-collector
+    restart: unless-stopped
+    cap_add:
+      - SYS_RAWIO
+    devices:
+      - /dev/disk/by-id/wwn-0x5000c500c80c5e5b:/dev/sda   # ST16000NE000 16 TB (disk)
+      - /dev/disk/by-id/wwn-0x5000c500e4ef9a1a:/dev/sdb   # ST8000VN004 8 TB
+      - /dev/disk/by-id/wwn-0x5000cca251ee890c:/dev/sdc   # HGST HUH721010 10 TB
+      - /dev/disk/by-id/wwn-0x5000c500eadefcbb:/dev/sdd   # ST26000NM000C 26 TB
+      - /dev/disk/by-id/wwn-0x5000cca264c86738:/dev/sde   # WDC WUH721414 14 TB
+      - /dev/disk/by-id/wwn-0x5002538fc2a09ec5:/dev/sdf   # Samsung 870 EVO boot SSD
+    volumes:
+      - /run/udev:/run/udev:ro
+    environment:
+      COLLECTOR_API_ENDPOINT: http://192.168.1.69:8080
+      COLLECTOR_HOST_ID: burndev
+      COLLECTOR_CRON_SCHEDULE: "0 */6 * * *"
+      COLLECTOR_RUN_STARTUP: "true"

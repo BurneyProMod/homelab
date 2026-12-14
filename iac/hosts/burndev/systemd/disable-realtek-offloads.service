@@ -1,0 +1,16 @@
+# Installed at /etc/systemd/system/disable-realtek-offloads.service on burndev.
+# Disables offloads on every interface driven by r8169 (Realtek), found by
+# driver rather than by name: the NIC was renamed enp24s0 -> enp34s0 after a
+# PCIe change and the old hardcoded name failed silently from 2026-11-20.
+[Unit]
+Description=Disable Realtek NIC offloads
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'found=0; for d in /sys/class/net/*/device/driver; do [ "$(basename "$(readlink "$d")")" = r8169 ] || continue; i=$(basename "$(dirname "$(dirname "$d")")"); /usr/sbin/ethtool -K "$i" tso off gso off gro off rx off tx off; echo "offloads disabled on $i"; found=1; done; [ "$found" = 1 ]'
+
+[Install]
+WantedBy=multi-user.target

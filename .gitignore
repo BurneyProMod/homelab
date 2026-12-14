@@ -1,58 +1,77 @@
-# Ansible
-*.retry
+# ─────────────────────────────────────────────────────────────────────────────
+# Homelab refactor branch — gitignore
+#
+# Goal: prevent credentials, live secrets, runtime data, and local backups
+# from ever being committed. Reference evidence (audit/, ansible/) is kept
+# in the working tree but deliberately excluded from staging.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Secrets and credentials
+secrets/
+*.env
+.env
+!*.env.example
+*.pem
+*.key
+*.crt
+*secret.yml
+*secret.yaml
+*secret.json
+/iac/kubernetes/secrets.yaml
+
+# Logs
+*.log
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Secrets / sensitive
-*.pem
-*.key
-.env
-*secret.yml
-secrets/homelab.env
+# Python
+__pycache__/
+*.pyc
+*.pyo
 
-# Logs
-*.log
+# Local runtime data / legacy / agent settings
+/data/
+.openclaude/
+.claude/
 
-# Everything in docker not compose.yaml or .env.example
-/docker/**
-!/docker/**/
-!/docker/**/compose.yaml
-!/docker/**/docker-compose.yml
-!/docker/**/.env.example
-# Explicitly ignore runtime data directories that could be copied into the repo
-/docker/servarr/*/config/
+# ── Reference evidence: keep in working tree, do not stage ───────────────────
+# These directories contain internal IPs, MACs, hostnames, and command output.
+# Review before deciding whether to commit redacted versions.
+/audit/
+/ansible/
+
+# ── Live operational config (reconcile into iac/ before tracking) ────────────
+/config/**
+!/config/caddy/
+!/config/caddy/**
+!/config/**/*.example
+# Generated from inventory/ by scripts/render-backup-config.py; tracked.
+!/config/hosts.yaml
+
+# ── Docker runtime data and secrets ──────────────────────────────────────────
+# Allow compose.yaml and .env.example as reference; ignore everything else.
+/docker/*/.env
+/docker/*/.env.*
+!/docker/*/.env.example
 /docker/*/data/
 /docker/*/db/
+/docker/*/actual-data/
+/docker/*/backups/
+/docker/*/config/
+/docker/*/__pycache__/
+docker/*/.gitignore
+docker/*/*.sqlite
+docker/*/*.sqlite-journal
 
-# Everything in config/ except .example files
-/config/**
-!/config/**/
-!/config/**/*.example
-!/config/caddy/Caddyfile
-!/config/caddy/README.md
-!/config/step-ca/root_ca.crt
-!/config/step-ca/README.md
-!/config/caddy/crossroutes.sh
-!/config/caddy/crossroute.service
-!/config/caddy/check_caddy.sh
-!/config/caddy/keepalived.conf.example
+# Known runtime artifacts copied into the repo by apps
+/docker/ollama/sub.*
+/docker/ollama/transcript.txt
+/docker/actual-budget/plan.json
 
-# Local runtime data / legacy PVC snapshots copied into the repo — never commit
-/data/**
-.openclaude/
+# Runtime blueprints / configs that contain PII or live settings
+/docker/authentik/blueprints/
 
-# llmeter build deps
-!/docker/llmeter/Dockerfile
-!/docker/llmeter/app.py
-!/docker/openchamber/Dockerfile
-!/docker/openchamber/entrypoint.sh
-# caddy edge config (HA pair; matches config/caddy/Caddyfile)
-!/docker/caddy/Caddyfile
-# filebrowser config (redacted; real config on LXC 114)
-!/docker/filebrowser-quantum/config.yaml
-
-# ollama per-model Modelfiles (num_ctx 65536, applied on burndev 2026-08-14)
-!/docker/ollama/modelfiles/
-!/docker/ollama/modelfiles/Modelfile.*
+# Ansible
+*.retry

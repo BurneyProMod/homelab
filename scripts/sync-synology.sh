@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Mirror the authoritative homelab working tree on openbench to the Synology
-# backup share. ONE-DIRECTIONAL: openbench is always the source.
+# Mirror the authoritative homelab working tree on burndev to the Synology
+# backup share. ONE-DIRECTIONAL: burndev is always the source.
 #
 # The Synology copy at /volume1/homelab/repo is a complete backup — it includes
 # secrets/.env and .git so the repo can be fully recovered. It is NOT a Git
@@ -11,7 +11,7 @@ set -euo pipefail
 # Exclusions are limited to live/runtime data (the same dirs .gitignore treats
 # as runtime): docker container data, databases, and caches.
 #
-# Runs from openbench weekly cron (Sun 03:30) and manually after material
+# Runs from burndev weekly cron (Sun 03:30) and manually after material
 # changes:   bash ~/dev/homelab/scripts/sync-synology.sh
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -1,0 +1,6 @@
+---
+# daemon-reload only: the new Restart= applies from the next start, so no
+# running service is restarted by this role.
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true

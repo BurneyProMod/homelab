@@ -1,0 +1,50 @@
+# Read-only health report for the Linux hosts. Needs no sudo.
+#   ansible-playbook playbooks/health.yml
+#
+# Fails a host when the root filesystem is above disk_warn_percent, so the run
+# summary doubles as an alert list.
+- name: Linux host health
+  hosts: all:!windows:!homeassistant:!unmanaged:!proxmox_guests_stopped
+  gather_facts: true
+  vars:
+    disk_warn_percent: 85
+  tasks:
+    - name: Check whether a reboot is pending
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_flag
+
+    - name: List upgradable packages from the cached apt lists
+      ansible.builtin.command: apt list --upgradable
+      register: apt_upgradable
+      changed_when: false
+      failed_when: false
+
+    - name: Find failed systemd units
+      ansible.builtin.command: systemctl list-units --state=failed --no-legend --plain
+      register: failed_units
+      changed_when: false
+      failed_when: false
+
+    - name: Read root filesystem usage
+      ansible.builtin.set_fact:
+        root_used_percent: >-
+          {{ (100 * (1 - (ansible_mounts | selectattr('mount', 'equalto', '/') | map(attribute='size_available') | first)
+          / (ansible_mounts | selectattr('mount', 'equalto', '/') | map(attribute='size_total') | first))) | round(1) }}
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "hostname: {{ ansible_hostname }} ({{ ansible_distribution }} {{ ansible_distribution_version }}, kernel {{ ansible_kernel }})"
+          - "uptime: {{ (ansible_uptime_seconds / 86400) | round(1) }} days"
+          - "memory: {{ ansible_memfree_mb }} MB free of {{ ansible_memtotal_mb }} MB"
+          - "root disk: {{ root_used_percent }}% used"
+          - "reboot pending: {{ reboot_flag.stat.exists }}"
+          - "upgradable packages: {{ apt_upgradable.stdout_lines | select('search', '/') | list | length }}"
+          - "failed units: {{ failed_units.stdout_lines | map('split') | map('first') | list | default([], true) }}"
+
+    - name: Fail when the root filesystem is nearly full
+      ansible.builtin.assert:
+        that: root_used_percent | float < disk_warn_percent
+        fail_msg: "root filesystem {{ root_used_percent }}% used (limit {{ disk_warn_percent }}%)"
+        quiet: true

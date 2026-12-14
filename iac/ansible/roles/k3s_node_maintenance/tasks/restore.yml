@@ -1,0 +1,70 @@
+---
+# After updating a drained k3s server: optional reboot, wait for the node to
+# rejoin, uncordon it and wait for the whole cluster to settle before the play
+# moves to the next node. Runs only when drain.yml found a k3s node.
+
+- name: Return the k3s node to service
+  when: k3s_node_detected | default(false) | bool
+  block:
+    - name: Check whether a reboot is required
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: k3s_reboot_required
+
+    - name: Reboot the drained node
+      ansible.builtin.reboot:
+        reboot_timeout: "{{ k3s_reboot_timeout }}"
+        msg: "Rebooting drained k3s node for package updates"
+      when:
+        - k3s_maintenance_reboot | bool
+        - k3s_reboot_required.stat.exists
+
+    - name: Report a pending reboot
+      ansible.builtin.debug:
+        msg: >-
+          {{ k3s_node_name }} needs a reboot. Re-run with
+          -e k3s_maintenance_reboot=true to reboot it while drained.
+      when:
+        - not (k3s_maintenance_reboot | bool)
+        - k3s_reboot_required.stat.exists
+
+    - name: Wait for the k3s service
+      ansible.builtin.command: systemctl is-active k3s
+      register: k3s_active
+      until: k3s_active.stdout == "active"
+      retries: 30
+      delay: 10
+      changed_when: false
+      check_mode: false
+
+    - name: Wait for the node to be Ready
+      ansible.builtin.command: >-
+        {{ k3s_kubectl }} wait --for=condition=Ready node/{{ k3s_node_name }}
+        --timeout={{ k3s_node_ready_timeout }}
+      changed_when: false
+      check_mode: false
+
+    - name: Uncordon the node
+      ansible.builtin.command: "{{ k3s_kubectl }} uncordon {{ k3s_node_name }}"
+
+    - name: Wait for every pod in the cluster to run again
+      ansible.builtin.command: >-
+        {{ k3s_kubectl }} get pods -A --no-headers
+        --field-selector=status.phase!=Running,status.phase!=Succeeded
+        -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,PHASE:.status.phase
+      register: k3s_unsettled
+      until: k3s_unsettled.stdout_lines | length == 0
+      retries: "{{ (k3s_pods_settle_timeout | int / 15) | round(0, 'ceil') | int }}"
+      delay: 15
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: Require a healthy API server and etcd before the next node
+      ansible.builtin.command: "{{ k3s_kubectl }} get --raw /readyz"
+      register: k3s_readyz
+      until: k3s_readyz.rc == 0
+      retries: 12
+      delay: 10
+      changed_when: false
+      check_mode: false

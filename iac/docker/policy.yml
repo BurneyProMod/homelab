@@ -1,0 +1,33 @@
+---
+# Exceptions for scripts/check-policy.py. Every entry needs a reason.
+
+# Images whose Dockerfile already defines a HEALTHCHECK (inherited by Compose).
+# Seen with a healthcheck on the live containers, 2026-12-12 audit.
+# Key = image without tag, or a quoted glob on image:tag.
+image_healthcheck:
+  actualbudget/actual-server: ships HEALTHCHECK
+  postgres: authentik compose defines pg_isready
+  valkey/valkey: immich compose defines one
+  "ghcr.io/analogj/scrutiny:*-web": web image ships HEALTHCHECK (collector does not)
+  ghcr.io/goauthentik/server: ships HEALTHCHECK (server and worker)
+  ghcr.io/immich-app/immich-machine-learning: ships HEALTHCHECK
+  ghcr.io/immich-app/immich-server: ships HEALTHCHECK
+  ghcr.io/immich-app/postgres: ships HEALTHCHECK
+  ghcr.io/karakeep-app/karakeep: ships HEALTHCHECK
+  ghcr.io/paperless-ngx/paperless-ngx: ships HEALTHCHECK
+  gtstef/filebrowser: ships HEALTHCHECK
+  influxdb: ships HEALTHCHECK
+  jellyfin/jellyfin: ships HEALTHCHECK (curl /health)
+  lldap/lldap: ships HEALTHCHECK
+  willfarrell/autoheal: ships HEALTHCHECK (pgrep autoheal)
+  qmcgaw/gluetun: ships HEALTHCHECK (VPN tunnel)
+
+# <dir>/<stack>/<service>: reason
+healthcheck_exempt:
+  burndev/scrutiny-collector/collector: cron job runner with no server to probe; restart policy covers crashes
+  docker-apps/vikunja/vikunja: scratch image, no shell or HTTP client to probe with
+  kwsdisplay/monitoring/loki: distroless image, no shell or HTTP client; Prometheus up{} covers it
+  kwsdisplay/monitoring/alloy: no HTTP client in image; Prometheus up{} covers it
+
+# <namespace>/<workload>/<container>: reason
+probe_exempt: {}

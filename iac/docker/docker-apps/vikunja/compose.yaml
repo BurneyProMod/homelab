@@ -1,0 +1,14 @@
+services:
+  vikunja:
+    image: vikunja/vikunja:latest
+    env_file: .env
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: https://vikunja.burney.network/
+      VIKUNJA_DATABASE_PATH: /db/vikunja.db
+      VIKUNJA_DATABASE_TYPE: sqlite
+    ports:
+      - 3456:3456
+    volumes:
+      - ./files:/app/vikunja/files
+      - ./db:/db
+    restart: unless-stopped

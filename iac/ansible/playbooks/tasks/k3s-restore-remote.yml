@@ -1,0 +1,55 @@
+---
+# After the Proxmox node is back: wait for the k3s VM {{ k3s_vm }} and its
+# node, uncordon it and wait for every pod in the cluster to run again.
+- name: "Wait for SSH on {{ k3s_vm }}"
+  ansible.builtin.wait_for_connection:
+    timeout: 600
+  delegate_to: "{{ k3s_vm }}"
+
+- name: "Wait for the k3s service ({{ k3s_vm }})"
+  ansible.builtin.command: systemctl is-active k3s
+  delegate_to: "{{ k3s_vm }}"
+  register: k3s_active
+  until: k3s_active.stdout == "active"
+  retries: 30
+  delay: 10
+  changed_when: false
+  check_mode: false
+
+- name: "Wait for node {{ hostvars[k3s_vm].proxmox_guest_name }} to be Ready"
+  ansible.builtin.command: >-
+    /usr/local/bin/k3s kubectl wait --for=condition=Ready
+    node/{{ hostvars[k3s_vm].proxmox_guest_name }} --timeout=300s
+  delegate_to: "{{ k3s_vm }}"
+  register: k3s_ready
+  until: k3s_ready.rc == 0
+  retries: 3
+  delay: 20
+  changed_when: false
+  check_mode: false
+
+- name: "Uncordon {{ hostvars[k3s_vm].proxmox_guest_name }}"
+  ansible.builtin.command: /usr/local/bin/k3s kubectl uncordon {{ hostvars[k3s_vm].proxmox_guest_name }}
+  delegate_to: "{{ k3s_vm }}"
+
+- name: "Wait for every pod in the cluster to run ({{ k3s_vm }})"
+  ansible.builtin.command: >-
+    /usr/local/bin/k3s kubectl get pods -A --no-headers
+    --field-selector=status.phase!=Running,status.phase!=Succeeded
+  delegate_to: "{{ k3s_vm }}"
+  register: k3s_unsettled
+  until: k3s_unsettled.rc == 0 and k3s_unsettled.stdout_lines | length == 0
+  retries: 40
+  delay: 15
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: "Require healthy API server and etcd ({{ k3s_vm }})"
+  ansible.builtin.command: /usr/local/bin/k3s kubectl get --raw /readyz
+  delegate_to: "{{ k3s_vm }}"
+  register: k3s_readyz
+  until: k3s_readyz.rc == 0
+  retries: 12
+  delay: 10
+  changed_when: false
+  check_mode: false

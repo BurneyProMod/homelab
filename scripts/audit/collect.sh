@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Collect read-only live state from every host into audit/<date>/raw/.
+# Usage: bash scripts/audit/collect.sh [outdir]
+set -uo pipefail
+cd "$(dirname "$0")/../.." || exit 1
+OUT=${1:-audit/$(date +%F)/raw}
+mkdir -p "$OUT"
+P=scripts/audit/probe-host.sh
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=8"
+NODES="pve-core pve-exu pve-gpu"
+HOSTS="kwsdisplay kws-rpi-1 synology k3s-core k3s-exu k3s-gpu homeassistant"
+
+run(){ # name, command...
+  local name=$1; shift
+  if timeout 180 "$@" >"$OUT/$name.txt" 2>"$OUT/$name.err"; then echo "ok   $name"; else echo "FAIL $name (see $OUT/$name.err)"; fi
+}
+
+run pve-cluster bash -c "$SSH pve-core bash -s < scripts/audit/probe-pve.sh"
+run burndev bash "$P"
+for h in $NODES $HOSTS; do run "$h" bash -c "$SSH $h bash -s < $P" & done
+# LXCs: probe through pct exec on their node (running ones only).
+python3 - "$OUT/pve-cluster.txt" <<'PY' > "$OUT/.lxcs"
+import json,sys,re
+txt=open(sys.argv[1]).read()
+m=re.search(r'^### resources\n(.*?)\n###',txt,re.S|re.M)
+for r in json.loads(m.group(1)):
+    if r.get("type")=="lxc" and r.get("status")=="running":
+        print(r["vmid"], r["node"], r["name"])
+PY
+while read -r id node name; do
+  run "ct$id-$name" bash -c "$SSH $node 'pct exec $id -- bash -s' < $P" &
+done < "$OUT/.lxcs"
+wait
+# Kubernetes (read-only).
+run k8s-workloads kubectl get deploy,sts,ds,svc,pvc,ingress,cronjob -A -o json
+run k8s-pv kubectl get pv -o json
+kubectl diff -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >"$OUT/k8s-diff.txt" 2>&1; echo "k8s diff exit=$? (0 clean, 1 drift)" | tee "$OUT/k8s-diff.rc"
+echo "Raw state in $OUT"

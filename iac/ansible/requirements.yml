@@ -1,0 +1,12 @@
+---
+# Ansible collections, pinned. Installed into ./collections (see ansible.cfg
+# collections_path), never into ~/.ansible: `make ansible-deps`.
+collections:
+  - name: ansible.posix          # authorized_key (bootstrap), mount (archive)
+    version: "==2.2.2"
+  - name: community.proxmox      # proxmox_pct_remote connection (LXCs)
+    version: "==2.1.0"
+  - name: community.docker       # docker_compose_v2 (guest updates)
+    version: "==5.4.1"
+  - name: ansible.windows        # win_ping (tvpc)
+    version: "==3.3.0"

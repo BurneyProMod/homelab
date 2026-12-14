@@ -1,0 +1,5 @@
+# /etc/cron.d/homelab-burndev-config — nightly burndev host config backup.
+# Install (one time, on burndev):
+#   sudo install -m 0644 iac/backup/burndev-config.cron /etc/cron.d/homelab-burndev-config
+# Runs after the 04:00 app-data backup has finished.
+30 4 * * * root cd /home/npburney/dev/homelab && NAS_ROOT=/mnt/syn bash scripts/backup-burndev-config.sh >/dev/null 2>&1

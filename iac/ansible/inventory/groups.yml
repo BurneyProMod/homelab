@@ -1,0 +1,58 @@
+# Role groups, by host name only. Hosts and addresses come from the repository's
+# inventory/hosts.yml through inventory/homelab.py (lxc-<vmid>, vm-<vmid>, and
+# physical hosts by id); never add ansible_host or users here. Connection
+# quirks live in host_vars/ and group_vars/.
+#
+# Group names use underscores only (Ansible rejects "-" in group names).
+all:
+  children:
+    caddy:
+      hosts:
+        lxc-101:   # caddy (pve-gpu, keepalived backup)
+        lxc-103:   # caddy (pve-core)
+    auth:
+      hosts:
+        lxc-110:   # identity
+        lxc-118:   # authentik
+    ops:
+      hosts:
+        lxc-115:   # operations (backup runner)
+    apps:
+      hosts:
+        lxc-102:   # picode (HA resource)
+        lxc-104:   # homelable
+        lxc-112:   # docker-apps
+        lxc-113:   # archives
+        lxc-114:   # files
+        lxc-119:   # paperless
+    media:
+      hosts:
+        lxc-111:   # immich
+        lxc-123:   # stash
+        tvpc:
+    monitoring:
+      hosts:
+        lxc-124:   # scrutiny
+        kwsdisplay:
+    k3s:
+      hosts:
+        vm-120:    # k3s-core
+        vm-121:    # k3s-exu
+        vm-122:    # k3s-gpu
+    network:
+      hosts:
+        kws-rpi-1:
+    storage:
+      hosts:
+        burndev:
+    automation:
+      hosts:
+        homeassistant:
+    windows:
+      hosts:
+        tvpc:
+    # Recorded hosts Ansible does not manage (no SSH access configured).
+    unmanaged:
+      hosts:
+        synology:
+        opnsense:

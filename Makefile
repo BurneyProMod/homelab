@@ -1,48 +1,102 @@
-.PHONY: validate deploy-k8s deploy-docker backup backup-app restore-dry-run restore up bootstrap bootstrap-stage bootstrap-apply
+.PHONY: lint policy k8s-validate stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
 
-validate:
-	bash scripts/validate.sh
+help:
+	@echo "Available targets:"
+	@echo "  make validate       - run all validation checks"
+	@echo "  make inventory-lint - validate YAML syntax"
+	@echo "  make render         - regenerate config/hosts.yaml from inventory/"
+	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
+	@echo "  make deploy-stacks HOST=x [STACK=a,b] - deploy Compose stacks to one host"
+	@echo "  make lint / policy  - yamllint, shellcheck, ansible-lint / repo policy rules"
+	@echo "  make audit          - collect live state (read-only) and diff it against the repo"
+	@echo "  make ansible-ping   - check SSH reachability of every host"
+	@echo "  make ansible-health - read-only health report for Linux hosts"
+	@echo "  make ansible-deps   - create iac/ansible/.venv and install pinned collections"
+	@echo "  make ansible-proxmox-ping         - check every running Proxmox guest"
+	@echo "  make ansible-proxmox-update-check - preview Proxmox guest updates"
+	@echo "  make ansible-proxmox-update      - apply Proxmox guest updates"
+	@echo "  make backup-check                - fail if any backed-up guest has no backup in 28h"
+	@echo "  make ansible-proxmox-nodes-update-check - preview the rolling Proxmox node update"
+	@echo "  make ansible-proxmox-nodes-update  - upgrade and reboot Proxmox nodes one at a time"
+	@echo "  make ansible-proxmox-vzdump-check - preview vzdump.conf changes on Proxmox nodes"
+	@echo "  make ansible-proxmox-vzdump      - apply vzdump.conf on Proxmox nodes"
 
-up:
-	bash scripts/up.sh
+validate: inventory-lint ansible-proxmox-inventory-lint render-check lint policy k8s-validate
+	@echo "Validation complete."
 
-# Disaster-recovery rebuild (see config/hosts.yaml + scripts/bootstrap.sh).
-#   make bootstrap              # full preview (all stages, dry-run)
-#   make bootstrap-stage N=3    # single stage preview
-#   make bootstrap-apply N=1    # apply a single stage (stage must support --apply)
-bootstrap:
-	bash scripts/bootstrap.sh
+render:
+	python3 scripts/render-backup-config.py
 
-bootstrap-stage:
-	bash scripts/bootstrap.sh --stage $(N)
+render-check:
+	python3 scripts/render-backup-config.py --check
 
-bootstrap-apply:
-	bash scripts/bootstrap.sh --stage $(N) --apply
+audit:
+	bash scripts/audit/collect.sh
+	python3 scripts/audit/compare.py > audit/latest-drift.md; echo "drift report: audit/latest-drift.md"
 
-deploy-k8s:
-	bash scripts/deploy-k8s.sh
+V := iac/ansible/.venv/bin
+SHELL_SCRIPTS := $(wildcard scripts/*.sh scripts/audit/*.sh config/caddy/*.sh)
 
-# deploy-docker: deploy compose stacks on ONE host. You must say which.
-#   make deploy-docker HOST=identity
-# This is a thin wrapper over bootstrap.sh stage 5, which deploys REMOTELY
-# to the host named in config/hosts.yaml (the Makefile itself is not the
-# deploy mechanism — see scripts/bootstrap.sh). Host names come from
-# config/hosts.yaml; unknown names are refused.
-#   identity, files, operations, authentik, immich, apps, archives,
-#   paperless, stash, scrutiny, burndev, synology
-deploy-docker:
-	@test -n "$(HOST)" || (echo "ERROR: specify make deploy-docker HOST=<name> (name from config/hosts.yaml)"; exit 1)
-	@bash scripts/bootstrap.sh --stage 5 --only=$(HOST)
+lint:
+	$(V)/yamllint -s inventory iac config/hosts.yaml
+	$(V)/shellcheck -S warning -e SC2034 $(SHELL_SCRIPTS)
+	cd iac/ansible && .venv/bin/ansible-lint -q playbooks roles
 
-backup:
-	bash scripts/backup.sh
-	bash scripts/backup-app-data.sh
+policy:
+	python3 scripts/check-policy.py
 
-backup-app:
-	bash scripts/backup-app-data.sh
+k8s-validate:
+	kubectl apply --dry-run=client --validate=false -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >/dev/null && echo "OK: k8s manifests parse"
 
-restore-dry-run:
-	bash scripts/restore-app-data.sh --dry-run
+# Drift check for every Compose stack (changes nothing).
+stacks-check:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml --check --diff -e stacks_serial=100%
 
-restore:
-	bash scripts/restore-app-data.sh --force
+# make deploy-stacks HOST=lxc-114 [STACK=filebrowser]; HOST is required.
+deploy-stacks:
+	@test -n "$(HOST)" || { echo "usage: make deploy-stacks HOST=<inventory host> [STACK=a,b]"; exit 2; }
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml --diff -l $(HOST) $(if $(STACK),-e compose_stack_only=$(STACK))
+
+inventory-lint:
+	python3 scripts/validate-inventory.py
+
+ansible-proxmox-inventory-lint:
+	python3 -m py_compile iac/ansible/inventory/homelab.py
+	python3 scripts/check-ansible-inventory.py
+
+ansible-ping:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/ping.yml
+
+ansible-health:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/health.yml
+
+ansible-deps:
+	cd iac/ansible && python3 -m venv .venv
+	cd iac/ansible && .venv/bin/python -m pip install -r requirements.txt
+	cd iac/ansible && .venv/bin/ansible-galaxy collection install -r requirements.yml -p collections
+
+ansible-proxmox-deps: ansible-deps
+
+ansible-proxmox-ping:
+	cd iac/ansible && .venv/bin/ansible proxmox_guests_running -m ansible.builtin.ping
+
+ansible-proxmox-update-check:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox.yml --check
+
+ansible-proxmox-update:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox.yml
+
+backup-check:
+	python3 scripts/check-backup-freshness.py
+
+ansible-proxmox-vzdump-check:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/proxmox-vzdump.yml --check --diff
+
+ansible-proxmox-vzdump:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/proxmox-vzdump.yml --diff
+
+ansible-proxmox-nodes-update-check:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox-nodes.yml --check
+
+ansible-proxmox-nodes-update:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox-nodes.yml

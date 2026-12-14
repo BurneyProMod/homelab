@@ -1,0 +1,69 @@
+---
+# Before updating a k3s server: prove the cluster can lose this node, then
+# cordon and drain it. Every node is a control-plane/etcd member, so only one
+# may be down at a time (the calling play must use serial: 1).
+#
+# Pods on local-path volumes are pinned to their node: drain evicts them and
+# they stay Pending until the node is uncordoned. That is expected downtime
+# for those apps, not a failure.
+
+- name: Detect a k3s server on this host
+  ansible.builtin.command: systemctl is-active k3s
+  register: k3s_service
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Mark whether this host is a k3s node
+  ansible.builtin.set_fact:
+    k3s_node_detected: "{{ k3s_service.stdout == 'active' }}"
+
+- name: Drain the k3s node
+  when: k3s_node_detected | bool
+  block:
+    - name: Read cluster nodes (name, Ready status, unschedulable)
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - get
+          - nodes
+          - -o
+          - >-
+            jsonpath={range .items[*]}{.metadata.name}{" "}{.status.conditions[?(@.type=="Ready")].status}{" "}{.spec.unschedulable}{"\n"}{end}
+      register: k3s_nodes_raw
+      changed_when: false
+      check_mode: false
+
+    - name: Require every node Ready and schedulable before taking one down
+      ansible.builtin.assert:
+        that:
+          - k3s_node_name in node_names
+          - not_ready | length == 0
+          - cordoned | length == 0
+        fail_msg: >-
+          Refusing to drain {{ k3s_node_name }}: nodes not Ready {{ not_ready }},
+          already cordoned {{ cordoned }} (known nodes {{ node_names }}). Losing
+          a second etcd member would break quorum; fix the cluster first.
+        quiet: true
+      vars:
+        rows: "{{ k3s_nodes_raw.stdout_lines | map('split') | list }}"
+        node_names: "{{ rows | map('first') | list }}"
+        # Each row is [name, Ready status] plus "true" when cordoned.
+        not_ready: "{{ rows | reject('contains', 'True') | map('first') | list }}"
+        cordoned: "{{ rows | select('contains', 'true') | map('first') | list }}"
+
+    - name: Require a healthy API server and etcd
+      ansible.builtin.command: "{{ k3s_kubectl }} get --raw /readyz"
+      changed_when: false
+      check_mode: false
+
+    - name: Cordon the node
+      ansible.builtin.command: "{{ k3s_kubectl }} cordon {{ k3s_node_name }}"
+
+    - name: Drain the node
+      ansible.builtin.command: >-
+        {{ k3s_kubectl }} drain {{ k3s_node_name }}
+        --ignore-daemonsets --delete-emptydir-data --timeout={{ k3s_drain_timeout }}
+      # On failure the node stays cordoned on purpose: uncordon it by hand
+      # (k3s kubectl uncordon <node>) once the cause is understood.
