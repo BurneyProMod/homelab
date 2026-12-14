@@ -127,8 +127,9 @@ ssh burndev df -h /data/pool
 ### Restore app data from a recovery point
 
 App-data recovery points live under `backups/homelab/snapshots/<point>/` on
-the NAS (one per day, 7 daily + 4 weekly). Run these on LXC 115 (the runner)
-or on burndev with `NAS_ROOT=/mnt/syn`. Nothing is written until `--apply`.
+the NAS (one per day, 7 daily + 4 weekly). Run these on LXC 115 (the runner,
+from `/opt/homelab/current`) or on burndev from the checkout with
+`NAS_ROOT=/mnt/syn`. Nothing is written until `--apply`.
 
 ```bash
 bash scripts/restore-app-data.sh list

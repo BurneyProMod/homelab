@@ -57,6 +57,7 @@ check form first and read its diff.
 | Command | Reads | Changes | Check form |
 |---------|-------|---------|------------|
 | `make validate` | the repo | nothing | — |
+| `scripts/deploy-burndev-jobs.sh --apply` (sudo) | a committed revision (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current`, `/etc/cron.d/homelab-{backup-metrics,burndev-config}` | no flag (plan), `--check` |
 | `make validate-container` | the repo (mounted read-only) | builds the `homelab-test:local` image | — |
 | `make k8s-validate-live` | `iac/kubernetes`, the k3s API (discovery only) | nothing (`--dry-run=client`) | — |
 | `make render` | `inventory/hosts.yml`, `inventory/backup.yml` | writes `config/hosts.yaml` | `make render-check` |
@@ -64,7 +65,7 @@ check form first and read its diff.
 | `make stacks-check` | every stack host | nothing (Ansible `--check --diff`) | — |
 | `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>*.env` | that host's stack files; recreates only the services whose config changed; on a failed health check restores the old files | `make stacks-check` (all hosts) |
 | `bash scripts/deploy-caddy.sh [--apply] [--node N]` | `config/caddy/`, `docker-caddy.env`, `config/hosts.yaml` (pair addresses) | without `--apply`: nothing. With it: files on LXC 101 then 103, reloads only what changed | the same command without `--apply` |
-| `bash scripts/deploy-backup-runner.sh` | `scripts/`, `config/hosts.yaml` | `/opt/homelab` and the cron entry on the runner LXC (`backup.runner`) | `check-backup-runner-drift.sh` |
+| `bash scripts/deploy-backup-runner.sh [--rev R]` | `scripts/`, `config/hosts.yaml` at a commit (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current` and root's cron entry on the runner LXC (`backup.runner`); refuses (exit 75) while a backup runs | `check-backup-runner-drift.sh` |
 | `bash scripts/deploy-k8s.sh` | `iac/kubernetes/` | applies the manifests to k3s | `check-k8s-drift.sh` |
 | `make ansible-proxmox-update` / `-nodes-update` | inventory | apt upgrades on guests / rolling node upgrade **with reboots** | the `-check` targets |
 | `make ansible-proxmox-vzdump` | inventory | `/etc/vzdump.conf` on the nodes | `-vzdump-check` |
@@ -94,11 +95,18 @@ hide it.
 
 | When | Where | What |
 |------|-------|------|
-| every 5 min | burndev root cron | `backup-metrics.sh` → node-exporter textfile |
+| every 5 min | burndev root cron (from `/opt/homelab/current`) | `backup-metrics.sh` → node-exporter textfile |
 | 04:00 | runner LXC (`backup.runner`) | `backup-app-data.sh` (pauses OpenBao, stops other sources, copies, restarts) |
-| 04:30 | burndev root cron | `backup-burndev-config.sh` |
+| 04:30 | burndev root cron (from `/opt/homelab/current`) | `backup-burndev-config.sh` |
 | 05:30 | burndev user cron | `homelab-health-check.sh` (read-only) |
 | vzdump schedule | Proxmox cluster jobs | guest images (`make backup-check` for freshness) |
+
+Root jobs never run from `~/dev/homelab`: `scripts/deploy-burndev-jobs.sh
+--apply` (with sudo) installs a committed revision as a root-owned, read-only
+release in `/opt/homelab/releases/<sha>` and the cron files from it. Editing
+or switching branches in the checkout changes nothing root runs until the next
+`--apply`; `--check` (no sudo) shows whether the installed release matches.
+The user crontab (health check) runs as npburney and stays in the checkout.
 
 Logs: `/var/log/homelab/*.log` (root jobs), `~/.local/state/homelab/` (health
 check), `/var/log/backup-app-data.log` on the runner.
@@ -109,7 +117,8 @@ check), `/var/log/backup-app-data.log` on the runner.
 |--------|-----------|---------|
 | Compose stack | a failed health check restores the previous files from `/var/tmp/compose-rollback-<stack>.tar` and brings the stack back up; the copy is dropped after success | `git revert` the change, `make deploy-stacks HOST=h STACK=s` |
 | Caddy pair | a node that fails validation or its health check is restored from `/root/caddy-rollback-<ts>/` and the run stops before its peer | copy `/root/caddy-rollback-<ts>/files/<name>` back to the path in its `MANIFEST`, `systemctl daemon-reload`, restart caddy and keepalived |
-| Backup runner | — | restore `/root/homelab-runner-rollback-*.tar` on the runner, or redeploy the previous commit |
+| burndev root jobs | — | `sudo bash scripts/deploy-burndev-jobs.sh --apply --rev "$(cat /opt/homelab/previous)"`; every older release stays in `/opt/homelab/releases/` |
+| Backup runner | — | `bash scripts/deploy-backup-runner.sh --rev <sha>` with the sha from `/opt/homelab/previous` on the runner; older releases stay in `/opt/homelab/releases/` |
 | k3s manifests | — | `git revert`, `deploy-k8s.sh` |
 | App data | — | `restore-app-data.sh` (runbook "Restore app data from a recovery point") |
 | OpenBao (any restart) | — | it comes back **sealed**: unseal with 2 of 3 keys (runbook "OpenBao after a restart"). Autoheal never restarts it (`policy.yml autoheal_never`) |

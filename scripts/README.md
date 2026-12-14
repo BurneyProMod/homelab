@@ -13,7 +13,7 @@ not check; see [docs/operator-reference.md](../docs/operator-reference.md).
 | `validate-inventory.py`, `check-ansible-inventory.py` | Inventory parse + semantic rules (`inventory_policy.py`) and Ansible inventory checks |
 | `list-shell-scripts.sh` | Every shell script in the repo, for `make lint` |
 | `health_policy.py` | Which failed systemd units `make audit` reports |
-| `backup-app-data.sh` | Nightly app-data backup (runs on LXC 115 from `/opt/homelab`) |
+| `backup-app-data.sh` | Nightly app-data backup (runs on LXC 115 from `/opt/homelab/current`) |
 | `deploy-backup-runner.sh`, `check-backup-runner-drift.sh` | Ship / check the runner on LXC 115 |
 | `backup-burndev-config.sh` | burndev config backup (root cron) |
 | `backup-metrics.sh` | Backup freshness → node-exporter textfile (root cron, 5 min) |
