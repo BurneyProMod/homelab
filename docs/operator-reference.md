@@ -43,7 +43,7 @@ Every check uses one convention, so "could not look" is never read as
 | 75 | busy, try later: a backup run holds the lock (`restore-app-data.sh`, `deploy-backup-runner.sh`, `deploy-burndev-jobs.sh`), another operation holds the k3s maintenance lease (`deploy-k8s.sh`, `k3s_maintenance.py lease-acquire`), or another Caddy pair deploy runs (`deploy-caddy.sh --apply`) |
 
 Follow it: `check-caddy-drift.sh`, `check-backup-runner-drift.sh`,
-`check-k8s-drift.sh`, `check-servarr-drift.sh`, `check-policy.py` (2 = no
+`check-k8s-drift.sh`, `check-policy.py` (2 = no
 Docker), `audit/compare.py` (via `make audit`), `restore-app-data.sh` (2 = usage
 error). The nightly `homelab-health-check.sh` publishes each check's code as
 `homelab_check_exit_code{check=...}`; its checks are `stacks caddy k8s
@@ -63,7 +63,7 @@ check form first and read its diff.
 | `backup-app-data.sh --k3s-recover` (on the runner) | the k3s API | restores workloads a backup left scaled down/suspended | `k3s_maintenance.py ... pending` |
 | `make integration-test` | the repo | a throwaway privileged k3s container | — |
 | `make k8s-validate-live` | `iac/kubernetes`, the k3s API (discovery only) | nothing (`--dry-run=client`) | — |
-| `make backup-plan-check` | `inventory/hosts.yml`, `inventory/backup.yml` | nothing | — |
+| `make inventory-lint` | `inventory/hosts.yml`, `inventory/backup.yml` | nothing | — |
 | `make audit` | every host over SSH, the k3s API (read-only) | writes `audit/<date>/raw/`, `audit/latest-drift.md` (gitignored) | — |
 | `make stacks-check` | every stack host | nothing (Ansible `--check --diff`) | — |
 | `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>*.env` | that host's stack files; `up -d`, then restarts the services that declare a changed file (`x-homelab-on-change`); refuses undeclared files; on failure restores and verifies the old files | `make stacks-check` (all hosts) |
