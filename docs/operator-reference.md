@@ -101,7 +101,7 @@ hide it.
 |------|-------|------|
 | every 5 min | burndev root cron (from `/opt/homelab/current`) | `backup-metrics.sh` → node-exporter textfile |
 | 04:00 | runner LXC (`backup.runner`) | `backup-app-data.sh` (pauses OpenBao, stops other sources, copies, restarts) |
-| 04:30 | burndev root cron (from `/opt/homelab/current`) | `backup-burndev-config.sh` |
+| 04:30 | burndev root cron (from `/opt/homelab/current`) | `backup-burndev-config.sh`, incl. the encrypted secrets copy (`backup-secrets.sh`) |
 | 3rd of the month, 05:30 | runner LXC (`backup.runner`) | `restore-app-data.sh drill`: one sampled target restored to local scratch space and checked; result in `homelab_restore_test_*` |
 | 05:30 | burndev user cron | `homelab-health-check.sh` (read-only) |
 | vzdump schedule | Proxmox cluster jobs | guest images (`make backup-check` for freshness) |

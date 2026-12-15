@@ -118,6 +118,61 @@ $EDITOR secrets/homelab.env
 
 Never commit `secrets/homelab.env`.
 
+### Secrets backup
+
+The nightly burndev config backup also writes an encrypted copy of
+`~/.secrets/`, `secrets/homelab.env` and `iac/kubernetes/secrets.yaml` to
+`backups/hosts/burndev/secrets/` on the NAS (30 kept). burndev holds only the
+public key, so it cannot decrypt them. A failure shows as a failed
+`burndev-config` backup. Until the public key is installed it logs
+`NOT CONFIGURED` and backs up no secrets.
+
+**Set up once, on a trusted machine that is not burndev:**
+
+```bash
+gpg --quick-generate-key homelab-secrets-backup future-default default never
+```
+
+```bash
+gpg --armor --export-secret-keys homelab-secrets-backup > homelab-secrets-PRIVATE.asc
+```
+
+```bash
+gpg --armor --export homelab-secrets-backup > secrets-backup.asc
+```
+
+Give the key a passphrase. Store `homelab-secrets-PRIVATE.asc` and the
+passphrase where they survive losing burndev **and** OpenBao: a password
+manager that does not depend on this homelab, or paper or a USB stick kept
+apart. Then delete the exported file.
+
+Separately, keep the OpenBao unseal keys and root token from
+`~/.secrets/openbao-init.json` in that same independent place. Do not rely
+on the encrypted backup as their only copy.
+
+**Install the public key (copy it to burndev first):**
+
+```bash
+sudo install -D -o root -g root -m 644 secrets-backup.asc /etc/homelab/secrets-backup.asc
+```
+
+```bash
+sudo bash scripts/deploy-burndev-jobs.sh --apply
+```
+
+```bash
+sudo bash -c 'cd /opt/homelab/current && NAS_ROOT=/mnt/syn bash scripts/backup-burndev-config.sh'
+```
+
+**Prove a restore** (after setup, then every few months), on the machine with
+the private key:
+
+```bash
+mkdir -m 700 restored && gpg --decrypt secrets-<time>.tar.gpg | tar -x -C restored
+```
+
+Compare a file or two with the originals, then delete `restored/`.
+
 ### Check a Proxmox guest
 
 ```bash
