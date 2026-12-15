@@ -22,8 +22,9 @@ REPO = Path(__file__).resolve().parents[1]
 # name: (file, exact text to find (must occur once), replacement, test files)
 MUTATIONS = {
     "backup-reader-drops-jumped-guests": (
-        "scripts/backup-app-data.sh", '    [ -n "$blabel" ] || continue\n    GUESTS+=(',
-        '    [ -n "$blabel" ] && [ "$bjump" = "-" ] || continue\n    GUESTS+=(', ["tests/test_backup_phase1.sh"]),
+        "scripts/backup-app-data.sh", "    IFS=$'\\t' read -r label ip type jump pause sources <<< \"$entry\"\n",
+        "    IFS=$'\\t' read -r label ip type jump pause sources <<< \"$entry\"\n    [ \"$jump\" = - ] || continue\n",
+        ["tests/test_backup_phase1.sh"]),
     "plan-prints-empty-fields": (
         "scripts/backup_plan.py", "        if empty is None:\n            raise PlanError(f\"{what} is empty\")\n        return empty",
         "        if empty is None:\n            raise PlanError(f\"{what} is empty\")\n        return \"\"",
@@ -57,17 +58,15 @@ MUTATIONS = {
         '    "${live%/}/") die "refusing to restore over or inside the live path $live; restore beside it and swap" ;;',
         ["tests/test_restore.sh"]),
     "verify-skips-sqlite": (
-        "scripts/restore-app-data.sh", '            if res != "ok":\n                problems.append(f"{name}:',
-        '            if False:\n                problems.append(f"{name}:', ["tests/test_restore.sh"]),
+        "scripts/restore_checks.py", '            if result == "ok":\n', '            if True:\n', ["tests/test_restore.sh"]),
     "drill-ignores-missing-paths": (
-        "scripts/restore-app-data.sh", '            problems.append(f"{target}: {rel}: {missing} of {len(rows)} path(s) in .owners not restored")',
-        "            pass", ["tests/test_restore.sh"]),
+        "scripts/restore_checks.py", "    if missing:\n", "    if False:\n", ["tests/test_restore.sh"]),
     "drill-ignores-wrong-owner": (
-        "scripts/restore-app-data.sh", "            if (st.st_uid, st.st_gid) != (uid, gid):",
-        "            if False:", ["tests/test_restore.sh"]),
+        "scripts/restore_checks.py", "            wrong += (st.st_uid, st.st_gid) != (int(uid), int(gid))",
+        "            wrong += 0", ["tests/test_restore.sh"]),
     "drill-forgets-last-success": (
-        "scripts/restore-app-data.sh", '        "last_success": now if ok else int(prev.get("last_success") or 0),',
-        '        "last_success": now if ok else 0,', ["tests/test_restore.sh"]),
+        "scripts/restore_checks.py", '"last_success": now if ok else int(prev.get("last_success") or 0),',
+        '"last_success": now if ok else 0,', ["tests/test_restore.sh"]),
     "compose-undeclared-change-accepted": (
         "iac/ansible/roles/compose_stack/tasks/stack.yml",
         "            that: _changes.undeclared | length == 0",
@@ -159,6 +158,28 @@ MUTATIONS = {
     "health-check-cron-path": (
         "scripts/homelab-health-check.sh", 'export PATH="$PATH:${HEALTH_EXTRA_PATH:-/usr/local/bin}"', ":",
         ["tests/test_health_check.sh"]),
+    "secrets-key-anyone-can-replace": (
+        "scripts/backup-secrets.sh", '[ -z "$(find "$key" -perm /022)" ] || die', 'true || die', ["tests/test_backup_secrets.sh"]),
+    "secrets-lost-key-is-silent": (
+        "scripts/backup-secrets.sh", '  if compgen -G "$dest/secrets-*.tar.gpg" >/dev/null; then', '  if false; then',
+        ["tests/test_backup_secrets.sh"]),
+    "secrets-failure-ignored": (
+        "scripts/backup-secrets.sh", '  die "archive or encryption failed"', '  true', ["tests/test_backup_secrets.sh"]),
+    "plan-line-not-validated": (
+        "scripts/backup-app-data.sh", '  if [ -n "$__bad" ]; then', '  if false; then', ["tests/test_backup_plan.sh"]),
+    "preflight-forgets-stopped-guests": (
+        "scripts/backup_plan.py", '            holds[int(g["id"])] =', '            if running: holds[int(g["id"])] =',
+        ["tests/test_app_data_preflight.sh"]),
+    "drift-ignores-changed-runner-files": (
+        "scripts/check-backup-runner-drift.sh", '    elif [ "${have[$rel]}" != "$sum" ]; then', '    elif false; then',
+        ["tests/test_drift_exit_codes.sh"]),
+    "template-secret-types-unchecked": (
+        "iac/ansible/roles/compose_stack/tasks/stack.yml", "    that: _secrets_ok | bool", "    that: true",
+        ["tests/test_compose_stack.sh"]),
+    "template-secrets-unmigrated-ignored": (
+        "iac/ansible/roles/compose_stack/tasks/stack.yml",
+        "    that: _tmpl_file is file or (_tmpl_file | regex_replace('yml$', 'env')) is not file", "    that: true",
+        ["tests/test_compose_stack.sh"]),
 }
 
 
