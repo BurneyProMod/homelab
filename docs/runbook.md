@@ -23,9 +23,47 @@ make stacks-check                               # drift only, all hosts
 make deploy-stacks HOST=lxc-112 STACK=vikunja   # apply one stack
 ```
 
-A stack whose compose file or `.env` changed is `up -d`'d (only changed
-containers are recreated). A stack where only a mounted config file changed is
-restarted.
+Each stack is first built complete in a temporary directory on the target and
+validated there with `docker compose config`, using the new `.env`. Nothing in
+the live directory changes unless that passes, and `--check` validates the new
+files, not the live ones. Then, per stack (`roles/compose_stack`):
+
+- anything changed: `up -d`. Compose recreates what its model changed: the
+  compose file, `.env` (environment), image tags, extends files; a service
+  with `network_mode: service:<parent>` (qBittorrent behind gluetun) is
+  recreated with its parent. The plan names, per service, image /
+  environment / other changes, new services and removed ones (never values);
+- a build input changed (anything under a service's `build.context`):
+  `up -d --build`;
+- a config file changed: the services that declare it restart
+  (`x-homelab-on-change: {restart: [path, dir/]}` in compose.yaml). A restart,
+  not a reload: a single-file bind mount keeps the old file until then. A
+  service that shares the namespace follows via `depends_on: {<parent>:
+  {restart: true}}`. Files that need nothing are listed in the top-level
+  `x-homelab-no-restart`. A changed file nobody declares fails the deploy
+  (and `--check`); `make policy` reports it before that;
+- removed services' containers (orphans) are listed, and removed only with
+  `-e compose_stack_remove_orphans=true`.
+
+Each deploy holds the lock `/var/tmp/compose-<stack>.deploy/` (one deploy per
+stack; a second is refused before it changes anything) with that run's
+rollback copy: the managed files, their sha256 manifest and the list of files
+the deploy adds. Afterwards every service must be running and healthy within
+180 s (`compose_stack_verify_timeout`); one that was already unhealthy before
+the deploy is reported but not used to judge it. On any failure after the
+lock (a write, `up`, a restart, health) the files are restored, checked
+against the manifest, the stack is brought back up and its health verified;
+the play fails and later stacks on that host are skipped.
+
+- rollback verified: the lock and copy are removed;
+- rollback NOT verified: they stay and every deploy of that stack is refused.
+  Look at the stack, then `make stack-recover HOST=<h> STACK=<s>` restores the
+  copy again, verifies it, and removes the lock. By hand: `cd <live dir> &&
+  tar -xpf /var/tmp/compose-<s>.deploy/files.tar`, delete the paths listed in
+  `created`, `sha256sum -c /var/tmp/compose-<s>.deploy/manifest.sha256`,
+  `docker compose up -d`, then remove the directory.
+
+Restarting OpenBao (a change under its `config/`) seals it: unseal afterwards.
 
 ### Self-healing: what restarts what
 
@@ -80,6 +118,92 @@ $EDITOR secrets/homelab.env
 
 Never commit `secrets/homelab.env`.
 
+### Template secrets
+
+`*.j2` files in a stack are filled from `~/.secrets/docker-<stack>.tmpl.yml` on
+burndev, a YAML mapping with every value quoted:
+
+```yaml
+NAME: "value"
+```
+
+Inside double quotes write `"` as `\"` and `\` as `\\`. Whole `.env` files
+(`docker-<stack>.env`) keep their format.
+
+**Migrating the old `.tmpl.env` files (once, before the next deploy of those
+stacks; their deploys fail until then):**
+
+```bash
+iac/ansible/.venv/bin/python scripts/migrate-stack-secrets.py
+```
+
+```bash
+make stacks-check
+```
+
+It writes each `.tmpl.yml` beside the old file, confirms the values read back
+identical and prints only file names and counts. An existing `.tmpl.yml` is
+left as it is: `ALREADY` if it holds the same values, `FAILED` if it does not
+(compare the two files by hand). `make stacks-check` must show
+no change to the templated files. Only then delete the `.tmpl.env` files, and
+delete `scripts/migrate-stack-secrets.py` and `scripts/legacy_dotenv.py` in the
+next commit.
+
+### Secrets backup
+
+The nightly burndev config backup also writes an encrypted copy of
+`~/.secrets/`, `secrets/homelab.env` and `iac/kubernetes/secrets.yaml` to
+`backups/hosts/burndev/secrets/` on the NAS (30 kept). burndev holds only the
+public key, so it cannot decrypt them. A failure shows as a failed
+`burndev-config` backup. Until the public key is installed it logs
+`NOT CONFIGURED` and backs up no secrets.
+
+**Set up once, on a trusted machine that is not burndev:**
+
+```bash
+gpg --quick-generate-key homelab-secrets-backup future-default default never
+```
+
+```bash
+gpg --armor --export-secret-keys homelab-secrets-backup > homelab-secrets-PRIVATE.asc
+```
+
+```bash
+gpg --armor --export homelab-secrets-backup > secrets-backup.asc
+```
+
+Give the key a passphrase. Store `homelab-secrets-PRIVATE.asc` and the
+passphrase where they survive losing burndev **and** OpenBao: a password
+manager that does not depend on this homelab, or paper or a USB stick kept
+apart. Then delete the exported file.
+
+Separately, keep the OpenBao unseal keys and root token from
+`~/.secrets/openbao-init.json` in that same independent place. Do not rely
+on the encrypted backup as their only copy.
+
+**Install the public key (copy it to burndev first):**
+
+```bash
+sudo install -D -o root -g root -m 644 secrets-backup.asc /etc/homelab/secrets-backup.asc
+```
+
+```bash
+sudo bash scripts/deploy-burndev-jobs.sh --apply
+```
+
+```bash
+sudo bash -c 'cd /opt/homelab/current && NAS_ROOT=/mnt/syn bash scripts/backup-burndev-config.sh'
+```
+
+**Prove a restore** (after setup, then every few months), on the machine with
+the private key:
+
+```bash
+mkdir -m 700 restored && gpg --decrypt secrets-<time>.tar.gpg | tar -x -C restored
+```
+
+Compare a file or two with the originals, then delete `restored/`.
+
 ### Check a Proxmox guest
 
 ```bash
@@ -93,6 +217,33 @@ ssh root@pve-core pct config <vmid>
 ssh npburney@k3s-core sudo kubectl get pods -A
 ```
 
+### k3s: maintenance lease and workloads a backup left down
+
+The backup, `deploy-k8s.sh` and the Proxmox update playbooks each hold the
+lease `kube-system/homelab-maintenance` while they change the cluster, so they
+never overlap. A deploy refuses with exit 75 while it is held:
+
+```bash
+ssh npburney@k3s-core sudo kubectl -n kube-system get lease homelab-maintenance \
+  -o jsonpath='{.spec.holderIdentity} since {.spec.acquireTime}{"\n"}'
+```
+
+A lease left by a run that died expires on its own (backup 2 h, deploy 30 min,
+node update 4 h). Delete it by hand only after checking that nothing runs.
+
+The backup records what it stopped on the objects themselves: annotation
+`homelab.burney.network/backup-replicas=<n>` (Deployments, StatefulSets) or
+`homelab.burney.network/backup-suspended=true` (CronJobs, Jobs). The next
+backup restores them before anything else; to do it now (no NAS needed):
+
+```bash
+ssh root@pve-core pct exec 115 -- bash /opt/homelab/current/scripts/backup-app-data.sh --k3s-recover
+```
+
+A `NEEDS ATTENTION` line means someone changed that workload while it was
+scaled down. Nothing was overwritten: choose the count, set it, then remove
+the annotation with the `kubectl annotate ... backup-replicas-` the line prints.
+
 ### Check burndev NFS export
 
 ```bash
@@ -100,6 +251,63 @@ ssh burndev sudo exportfs -v
 ssh burndev systemctl status nfs-server
 ssh burndev df -h /data/pool
 ```
+
+### Restore app data from a recovery point
+
+App-data recovery points live under `backups/homelab/snapshots/<point>/` on
+the NAS (one per day, 7 daily + 4 weekly). Run these on LXC 115 (the runner,
+from `/opt/homelab/current`) or on burndev from the checkout with
+`NAS_ROOT=/mnt/syn`. Nothing is written until `--apply`.
+
+```bash
+bash scripts/restore-app-data.sh list
+bash scripts/restore-app-data.sh verify                 # newest point; read-only
+bash scripts/restore-app-data.sh restore latest guest:paperless /home/npburney/docker/paperless
+bash scripts/restore-app-data.sh restore latest guest:paperless /home/npburney/docker/paperless --apply
+```
+
+Files are restored **beside** the live path (`<path>.restored-<ts>`); a
+destination that exists, or lies inside the live path, is refused. Ownership
+from the `.owners` manifest is applied (as root, or `sudo -n` for a non-root
+login) and then checked path by path; `.owners` stays there if any path
+differs. Other sources: `volume:<name>` (a docker volume, beside its
+`_data`) and `sqlite:/path/to.db` (the snapshot beside the database, then
+`PRAGMA integrity_check` on the host). To put them in use:
+stop the stack (`docker compose stop`), move the live directory aside, move
+the restored one into place, start the stack, check the app, then delete
+the old copy. Postgres: `restore latest postgres:<label> --apply` copies the
+newest dump to `/root/restore-<label>-<ts>.sql` on the database host; load it
+with `psql` into a database the app is not using yet, check it, then switch.
+k3s PVC data is restored by hand from `k8s/<node>/`.
+
+### Restore drill (monthly, isolated, one sampled target)
+
+On the 3rd of each month at 05:30 the runner runs `restore-app-data.sh
+drill`: it restores one target of the newest point (a different one each
+month) into `/var/tmp/homelab-restore-drill/` on the runner, never onto the
+host the data came from, and checks that every path in `.owners` came back
+with its owner, SQLite snapshots pass `PRAGMA integrity_check`, and Postgres
+dumps are complete pg_dump files. Dumps are not loaded (there is no isolated
+database server), and it needs room for one copy of the target. The result
+goes to `backups/homelab/restore-drill.json` and Prometheus
+(`homelab_restore_test_*`; alert `restore-test-stale` after 35 days, paused
+like the others). A drill says one sampled target was restorable from one
+point; it is not a verification of every backup, and `verify` (read-only,
+every target of a point) is not a restore. By hand:
+
+```bash
+bash scripts/restore-app-data.sh drill                       # newest point, this month's target
+bash scripts/restore-app-data.sh drill --target guest:paperless
+```
+
+### Before updating guests
+
+`make ansible-proxmox-update` refuses to start unless the selected guests
+have a fresh vzdump image (`scripts/check-backup-freshness.py`) **and** their
+app data is a fresh copy in a verified recovery point
+(`scripts/check-app-data-freshness.py --verify`). Run the controller with the
+NAS mounted. Overrides, for one run only: `-e proxmox_update_require_fresh_backup=false`,
+`-e proxmox_update_require_fresh_app_data=false`.
 
 ## Emergency contacts
 

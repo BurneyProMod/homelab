@@ -9,7 +9,7 @@ stack (Jellyfin, *arr apps, qBittorrent) as Docker containers. A two-node Caddy
 pair behind a keepalived VIP fronts all public sites, with Authentik + LLDAP for
 SSO. Monitoring runs on a Raspberry Pi (`kwsdisplay`).
 
-Last verified: 2026-12-12 (docs/audit-2026-12-12.md).
+Last verified against live state: 2026-12-12 (`make audit` re-checks).
 
 ## Network flow
 
@@ -46,7 +46,7 @@ Internet → OPNsense (.1) → LAN 192.168.1.0/24
 | Compose stacks (11 Docker hosts) | `iac/docker/<host>/<stack>/` | `make deploy-stacks` | `make stacks-check` |
 | Edge Caddy + keepalived | `config/caddy/` | `scripts/deploy-caddy.sh` | `scripts/check-caddy-drift.sh` |
 | k3s apps | `iac/kubernetes/` | `scripts/deploy-k8s.sh` | `scripts/check-k8s-drift.sh` |
-| Backup runner (LXC 115) | `scripts/`, generated `config/hosts.yaml` | `scripts/deploy-backup-runner.sh` | `scripts/check-backup-runner-drift.sh` |
+| Backup runner (LXC 115) | `scripts/`, `inventory/hosts.yml` and `inventory/backup.yml` | `scripts/deploy-backup-runner.sh` | `scripts/check-backup-runner-drift.sh` |
 | Proxmox node config | `iac/ansible/playbooks/proxmox-*.yml` | ansible-playbook | `--check --diff` |
 | Guests, nodes, services (facts) | `inventory/` | n/a | `make audit` |
 
@@ -70,8 +70,10 @@ compares them with `inventory/hosts.yml` instead.
 6. **k3s storage.** Trilium and the other apps use node-pinned `local-path` PVs.
 7. CTs 102 and 104 use DHCP addresses with no reservation recorded.
 
-Earlier issue lists and the phase-by-phase log (Phases 3A–4) are in git
-history and `docs/history/`.
+8. **Healthchecks.** autoheal restarts only unhealthy containers, so one
+   without a healthcheck is not restarted when it hangs.
+
+Earlier audit reports and issue lists are in git history.
 
 ## Design decisions to make
 

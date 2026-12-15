@@ -2,9 +2,39 @@
 # Docker itself only restarts containers that exit; this covers hangs.
 # Shared by every Docker host (stacks: [autoheal] in inventory/hosts.yml);
 # a host can override it with iac/docker/<host>/autoheal/ (kwsdisplay does,
-# for its rootless Docker socket).
+# for its rootless Docker socket; identity does, to leave OpenBao out).
 name: autoheal
+# Autoheal reaches Docker only through socket-proxy, which allows exactly two
+# calls: list containers and restart one (no create, exec, inspect or images),
+# on an internal network no other container joins.
 services:
+  socket-proxy:
+    image: wollomatic/socket-proxy:1@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    container_name: autoheal-socket-proxy
+    restart: unless-stopped
+    user: "0:0"   # to open the daemon socket; read-only rootfs, no capabilities
+    command:
+      - -loglevel=warn
+      - -listenip=0.0.0.0
+      - -allowfrom=autoheal
+      - -allowhealthcheck
+      - -allowGET=^(/v[0-9.]+)?/(_ping|containers/json)$
+      - -allowPOST=^(/v[0-9.]+)?/containers/[a-zA-Z0-9_.-]+/restart$
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [socket]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
   autoheal:
     image: willfarrell/autoheal:latest@sha256:ba795096fcead8d1e7e0fb3bf7f91c9dfc84f962a47ff01c878d56845573e827
     container_name: autoheal
@@ -15,8 +45,14 @@ services:
       AUTOHEAL_START_PERIOD: 300        # let the host's containers settle after boot
       AUTOHEAL_DEFAULT_STOP_TIMEOUT: 30
       AUTOHEAL_ONLY_MONITOR_RUNNING: "true"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      DOCKER_SOCK: tcp://socket-proxy:2375
+    networks: [socket]
+    depends_on:
+      socket-proxy: {condition: service_healthy}
     logging:
       driver: json-file
       options: {max-size: 10m, max-file: "3"}
+
+networks:
+  socket:
+    internal: true

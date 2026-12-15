@@ -1,0 +1,43 @@
+#!/bin/sh
+# Fake local kubectl. Answers only:
+#   config view --raw --minify --context C -o json  from $SANDBOX/kubeconfig/C.json
+#   --context C get namespace kube-system ...        from $SANDBOX/kubeconfig/C.uid
+#   --context C diff ...            exit with C.diff-rc if it exists
+#   --context C get secret ...      C.secret-err: print it, exit 1; with -o
+#                                   jsonpath print a dummy value
+#   --context C create|replace|patch|delete lease ..., get lease|pods|<workloads>
+#                                   tests/fixtures/fake-kube.py (scripts/k3s_maintenance.py)
+#   --context C <anything else>                      logged, exit 0 if C.ok exists
+# Anything else is blocked.
+echo "kubectl $*" >> "$FAKE_LOG"
+KC="$SANDBOX/kubeconfig"
+if [ "$1 $2" = "config view" ]; then
+  ctx=$(echo "$*" | sed -n 's/.*--context \([^ ]*\).*/\1/p')
+  [ -n "$ctx" ] && [ -f "$KC/$ctx.json" ] && { cat "$KC/$ctx.json"; exit 0; }
+  echo "error: context \"$ctx\" does not exist" >&2; exit 1
+fi
+if [ "$1" = "--context" ]; then
+  ctx=$2; shift 2
+  case "$1 $2" in
+    "create -f"|"replace -f"|patch\ *|"delete lease"|"get lease"|"get pods"|"get deployments,statefulsets,cronjobs,jobs")
+      [ -f "$KC/$ctx.ok" ] || { echo "Unable to connect to the server" >&2; exit 1; }
+      exec python3 "$REPO_DIR/tests/fixtures/fake-kube.py" "$@" ;;
+  esac
+  if [ "$1 $2 $3" = "get namespace kube-system" ]; then
+    [ -f "$KC/$ctx.uid" ] && { printf '%s' "$(cat "$KC/$ctx.uid")"; exit 0; }
+    echo "Unable to connect to the server" >&2; exit 1
+  fi
+  if [ -f "$KC/$ctx.rollout-fail" ] && echo "$*" | grep -q "rollout status"; then
+    echo "$*" | grep -qF -- "$(cat "$KC/$ctx.rollout-fail")" && { echo "timed out waiting" >&2; exit 1; }
+  fi
+  if [ "$1" = diff ] && [ -f "$KC/$ctx.diff-rc" ]; then
+    echo "-  type: RollingUpdate"; exit "$(cat "$KC/$ctx.diff-rc")"
+  fi
+  if [ "$1 $2" = "get secret" ]; then
+    [ -f "$KC/$ctx.secret-err" ] && { cat "$KC/$ctx.secret-err" >&2; exit 1; }
+    echo "$*" | grep -q jsonpath && printf 'eA=='
+  fi
+  [ -f "$KC/$ctx.ok" ] && exit 0
+fi
+echo "BLOCKED in tests: local kubectl" >&2
+exit 99

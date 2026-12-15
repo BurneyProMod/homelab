@@ -1,0 +1,18 @@
+---
+# Runs the real compose_stack role against localhost with the fake docker
+# (tests/test_compose_stack.sh). Paths come from the sandbox.
+- name: Compose stack role under test
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    homelab_stacks: "{{ lookup('env', 'TEST_STACKS').split(',') }}"
+    homelab_stack_dir: host1
+    compose_stack_root: "{{ lookup('env', 'SANDBOX') }}/repo"
+    compose_stack_secrets_dir: "{{ lookup('env', 'SANDBOX') }}/secrets"
+    compose_stack_rollback_dir: "{{ lookup('env', 'SANDBOX') }}/rb"
+    compose_stack_verify_timeout: 1
+    compose_stack_verify_delay: 1
+  roles:
+    - compose_stack

@@ -49,6 +49,25 @@ scrape_configs:
           - 192.168.1.71     # k3s-exu
           - 192.168.1.72     # k3s-gpu
           - 192.168.1.168    # kwsdisplay
+          - 192.168.1.50     # burndev (media, LLM, git/secrets host)
+          - 192.168.1.10     # Caddy VIP (keepalived)
+          - 192.168.1.42     # caddy LXC 103 (pve-core, VIP master)
+          - 192.168.1.40     # caddy LXC 101 (pve-gpu, VIP backup)
+          - 192.168.1.60     # identity LXC 110
+          - 192.168.1.62     # docker-apps LXC 112
+          - 192.168.1.63     # archives LXC 113
+          - 192.168.1.64     # files LXC 114
+          - 192.168.1.65     # operations LXC 115 (backup runner)
+          - 192.168.1.66     # authentik LXC 118
+          - 192.168.1.67     # paperless LXC 119
+          - 192.168.1.68     # stash LXC 123
+          - 192.168.1.69     # scrutiny LXC 124
+          - 192.168.1.125    # kws-rpi-1 (UniFi)
+          - 192.168.1.129    # homeassistant
+          # Not probed, on purpose (scripts/check-monitoring.py enforces this
+          # list against inventory/hosts.yml):
+          #   tvpc 192.168.1.118 - TV PC, off most of the time
+          #   LXC 102 picode, LXC 104 homelable - DHCP, no stable address
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
@@ -58,13 +77,50 @@ scrape_configs:
         replacement: blackbox-exporter:9115
 
   - job_name: 'blackbox-http'
+    # Application readiness, probed directly on the LAN rather than through
+    # Caddy: each module needs HTTP 200 (no redirects) and the app's own
+    # health body (blackbox/blackbox.yml), so a login redirect or a proxy
+    # error page cannot pass. The `module` label picks the module.
     metrics_path: /probe
-    params:
-      module: [http_2xx]
     static_configs:
       - targets:
-          - http://homeassistant.lan:8123
-          - http://192.168.1.61:2283
+          - http://192.168.1.50:8989/ping    # sonarr
+          - http://192.168.1.50:7878/ping    # radarr
+          - http://192.168.1.50:8686/ping    # lidarr
+          - http://192.168.1.50:9696/ping    # prowlarr
+        labels:
+          module: http_arr_ping
+      - targets: [http://192.168.1.50:8096/health]           # jellyfin
+        labels:
+          module: http_jellyfin_health
+      - targets: [http://192.168.1.50:8889/]                 # qbittorrent web UI
+        labels:
+          module: http_qbittorrent
+      - targets: [http://192.168.1.61:2283/api/server/ping]  # immich
+        labels:
+          module: http_immich_ping
+      - targets: [http://homeassistant.lan:8123/manifest.json]
+        labels:
+          module: http_homeassistant
+    relabel_configs:
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: 'blackbox-edge'
+    # The public names through Caddy. A 302 to Authentik or a 401 counts as
+    # success here: this proves Caddy answers for the name and TLS is valid,
+    # NOT that the app behind it is up (that is blackbox-http).
+    metrics_path: /probe
+    params:
+      module: [http_edge]
+    static_configs:
+      - targets:
           - https://jellyfin.burney.network
           - https://sonarr.burney.network
           - https://radarr.burney.network

@@ -5,50 +5,52 @@ last_audit: "2026-10-10"
 
 # burndev data disks (mergerfs pool)
 burndev_data_disks:
+  # Identity is the serial (as in inventory/hosts.yml disks); sdX letters
+  # change between boots.
   - id: disk1
-    device: sdf
+    serial: ZXA2A33D
     model: Seagate ST26000NM000C (Exos)
     size_tb: 26
     bus: SAS HBA
     filesystem: ext4
     state: in_pool
-    verified: "2026-10-22"
+    verified: "2026-12-14"
 
   - id: disk2
-    device: sde
+    serial: ZR50CADF
     model: Seagate IronWolf Pro ST16000NE000
     size_tb: 16
     bus: SAS HBA
     filesystem: ext4
     state: in_pool
-    verified: "2026-10-22"
+    verified: "2026-12-14"
 
   - id: disk3
-    device: sdd
+    serial: 9RGLH1XC
     model: WD Ultrastar DC HC530 WUH721414ALE604
     size_tb: 14
     bus: SAS HBA
     filesystem: ext4
     state: in_pool
-    verified: "2026-10-22"
+    verified: "2026-12-14"
 
   - id: disk4
-    device: sda
+    serial: 7PK9BHRC
     model: HGST Ultrastar He10 HUH721010ALE600
     size_tb: 10
     bus: SAS HBA
     filesystem: ext4
     state: in_pool
-    verified: "2026-10-22"
+    verified: "2026-12-14"
 
   - id: disk5
-    device: sdb
+    serial: WSD86GRJ
     model: Seagate IronWolf ST8000VN004
     size_tb: 8
     bus: SAS HBA
     filesystem: ext4
     state: in_pool
-    verified: "2026-10-22"
+    verified: "2026-12-14"
 
 
 burndev_pools:
@@ -73,7 +75,6 @@ burndev_pools:
     notes:
       - mergerfs 2.40.2
       - 5 branches; disk6 (Toshiba 6 TB) removed on purpose 2026-12, fstab cleaned
-      - NFS export currently active (nfsd listening on 2049)
     verified: "2026-10-22"
 
   - name: burntv
@@ -86,7 +87,7 @@ burndev_pools:
     verified: "2026-10-22"
 
 burndev_boot_disk:
-  device: sdc
+  serial: S6PTNM0TA13441Y
   model: Samsung 870 EVO 1 TB
   filesystem: ext4
   mount: /
@@ -97,6 +98,7 @@ burndev_boot_disk:
 # Proxmox node disks
 proxmox_disks:
   - host: pve-core
+    serial: SS0L25152X3RC065219A
     device: nvme0n1
     model: UMIS LENSE40256GMSP34
     size_gb: 256
@@ -104,6 +106,7 @@ proxmox_disks:
     verified: "2026-10-22"
 
   - host: pve-exu
+    serial: S35BNX0K503646
     device: nvme0n1
     model: Samsung PM961 MZVKW512
     size_gb: 512
@@ -111,6 +114,7 @@ proxmox_disks:
     verified: "2026-10-22"
 
   - host: pve-gpu
+    serial: 22390M807075
     device: sda
     model: WD Blue SA510
     size_gb: 500
@@ -164,7 +168,7 @@ burndev_client_mounts:
     clients: 192.168.1.0/24
     options: rw,no_root_squash,insecure,sec=sys
     state: running
-    note: over-broad /24 export; local secrets/homelab.env mode 600, NAS mirror mode unverified
+    note: over-broad /24 export
     verified: "2026-10-22"
 
   - server: synology
@@ -225,28 +229,29 @@ backups:
     source: Proxmox guests
     target: synology /volume1/homelab/backups/hosts/proxmox/<node>
     schedule: 02:00 daily
+    retention: keep-last=10 per guest (backup-daily-core, -gpu, -exu)
     state: running
-    issue: >
-      Jobs were failing with "vmid: property is missing" because /etc/pve/jobs.cfg
-      did not include explicit vmid lists. Fixed by adding vmid for each node and
-      temporarily increasing prune-backups from keep-last=2 to keep-last=10 to
-      preserve existing archives. Test backup/restore of LXC 104 succeeded.
-      Scheduled run will confirm all-node coverage.
-    verified: "2026-10-22"
+    note: >
+      Three jobs with explicit vmid lists (a job without one backs up nothing);
+      make backup-check verifies every guest. keep-last=10 was meant as a
+      temporary raise from 2.
+    verified: "2026-12-14"
 
   - name: app-data backup
     source: CT 115
-    target: synology /volume1/homelab/backups/homelab/current
-    schedule: 04:00 daily
+    target: synology /volume1/homelab/backups/homelab/current (mirror) and .../snapshots/<ts> (recovery points)
+    schedule: 04:00 daily (LXC 115 root crontab, inventory/backup.yml)
+    retention: >
+      recovery points: newest of each of the 7 most recent days with a point,
+      plus newest of each of the 4 most recent ISO weeks (scripts/backup-app-data.sh);
+      Postgres dumps: newest 7 per target
     state: running
-    issue: >
-      Legacy backup directories under /volume1/homelab/backups/homelab/ have
-      mixed NFS ownership (some files owned by server root) and cannot be
-      written by the unprivileged LXC runner. Current backups go to the
-      new .../homelab/current directory owned by the runner. Old sets are
-      preserved for reference. Restore script remains hard-disabled pending
-      a separate review.
-    verified: "2026-10-22"
+    note: >
+      Restore with scripts/restore-app-data.sh (list / verify / restore / drill;
+      restore is plan-only without --apply). OpenBao is paused, not stopped,
+      for the copy. Legacy sets under
+      .../backups/homelab/ (mixed NFS ownership) are kept for reference.
+    verified: "2026-12-14"
 
   - name: etcd snapshots
     source: k3s-core
@@ -279,32 +284,35 @@ backups:
     verified: "2026-10-22"
 
   - name: burndev host-config backup
-    source: burndev cron
-    target: synology /volume1/homelab/backups
-    schedule: 01:00 daily
+    source: burndev root cron (iac/backup/burndev-config.cron, scripts/backup-burndev-config.sh)
+    target: synology /volume1/homelab/backups/hosts/burndev (etc, crontabs, opt-docker, encrypted secrets)
+    schedule: 04:30 daily
     state: running
-    verified: "2026-10-22"
+    note: secrets copies start once the public key is installed (docs/runbook.md, "Secrets backup")
+    verified: "2026-12-14"
 
   - name: kwsdisplay + Grafana backup
-    source: burndev cron
-    target: synology /volume1/homelab/backups
-    schedule: daily
+    source: app-data backup runner (standalone target kwsdisplay-config)
+    target: synology /volume1/homelab/backups/homelab (native/kwsdisplay-config, in each recovery point)
+    schedule: 04:00 daily, with the app-data backup
     state: running
-    verified: "2026-10-22"
+    note: /opt/docker/monitoring and an sqlite copy of grafana.db (the kwsdisplay backup fields in inventory/hosts.yml)
+    verified: "2026-12-14"
 
   - name: repo mirror to NAS
     source: scripts/sync-synology.sh
     target: synology /volume1/homelab/repo
     schedule: manual
-    state: last 2026-10-08
-    verified: "2026-10-22"
+    state: last 2026-11-30 (newest file mtimes in /volume1/homelab/repo)
+    issue: carries secrets/ and .git, mirrored with --delete and no history
+    verified: "2026-12-14"
 
   - name: repo push to GitHub
-    source: scripts/backup.sh
+    source: git push by the owner
     target: git@github.com:BurneyProMod/homelab.git
     schedule: none
-    state: 4 commits unpushed on refactor branch
-    verified: "2026-10-22"
+    state: manual
+    verified: "2026-12-14"
 
   - name: Synology snapshots
     source: DSM

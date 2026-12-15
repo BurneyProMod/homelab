@@ -4,8 +4,6 @@ last_verified: "2026-12-12"
 last_audit: "2026-10-10"
 
 # Service inventory: what runs where, its state, and how important its data is.
-# Removed 2026-12-12 (no container or unit found live): Scanopy (CT 115),
-# Uptime-Kuma (kwsdisplay), llama-server (burndev user unit). See git history.
 # Data class:
 #   irreplaceable  - cannot be recreated (photos, scanned docs, secrets, notes)
 #   important      - painful to recreate (library DBs, watch state, configs)
@@ -20,10 +18,9 @@ services:
     endpoint: VIP 192.168.1.10:443
     public_host: "*.burney.network"
     state: running
-    state_detail: reloaded 2026-10-22; active config includes {bcrypt} basic-auth hash
     data_class: config
     importance: critical
-    backup_status: Caddyfile, helper scripts, and keepalived config in config/caddy; deploy with scripts/deploy-caddy.sh; drift-check with scripts/check-caddy-drift.sh
+    backup_status: config/caddy in Git (deploy-caddy.sh, check-caddy-drift.sh)
     verified: "2026-10-22"
 
   - name: Caddy backup
@@ -32,10 +29,9 @@ services:
     runtime: native + keepalived
     endpoint: VIP 192.168.1.10:443 (failover)
     state: running
-    state_detail: reloaded 2026-10-22; active config includes {bcrypt} basic-auth hash
     data_class: config
     importance: critical
-    backup_status: Caddyfile, helper scripts, and keepalived config in config/caddy; deploy with scripts/deploy-caddy.sh; drift-check with scripts/check-caddy-drift.sh
+    backup_status: config/caddy in Git (deploy-caddy.sh, check-caddy-drift.sh)
     verified: "2026-10-22"
 
   - name: Authentik
@@ -47,7 +43,7 @@ services:
     state: running
     data_class: important
     importance: critical
-    backup_status: covered by app-data backup (verified 2026-10-22)
+    backup_status: covered by app-data backup
     verified: "2026-10-22"
 
   - name: LLDAP
@@ -67,7 +63,7 @@ services:
     runtime: Docker
     endpoint: 192.168.1.60:8200
     state: running
-    state_detail: unsealed (changed since 2026-10-10 audit)
+    state_detail: sealed after every restart; manual unseal (docs/runbook.md)
     data_class: irreplaceable
     importance: high
     backup_status: covered by app-data backup; contents not inspected
@@ -92,12 +88,11 @@ services:
     runtime: Docker
     endpoint: 192.168.1.64:8085
     public_host: files.burney.network
-    state: stopped
-    state_reason: fails to start (burndev NFS mount missing)
+    state: running
     data_class: replaceable
     importance: low
-    backup_status: none
-    verified: "2026-10-22"
+    backup_status: covered by app-data backup (/opt/filebrowser)
+    verified: "2026-12-14"
 
   # Apps (pve-exu)
   - name: Vikunja
@@ -120,17 +115,6 @@ services:
     data_class: irreplaceable
     importance: high
     backup_status: covered by app-data backup
-    verified: "2026-10-22"
-
-  - name: RackPeek
-    host: lxc-112
-    node: pve-exu
-    runtime: Docker
-    endpoint: 192.168.1.62:3001
-    state: running
-    data_class: replaceable
-    importance: low
-    backup_status: none
     verified: "2026-10-22"
 
   - name: tasks.md
@@ -185,12 +169,11 @@ services:
     runtime: Docker
     endpoint: 192.168.1.68:9999
     public_host: stash.burney.network
-    state: stopped
-    state_reason: fails to start (burndev NFS mount missing)
+    state: running
     data_class: important
     importance: low
     backup_status: covered by app-data backup
-    verified: "2026-10-22"
+    verified: "2026-12-14"
 
   - name: picode
     host: lxc-102
@@ -209,7 +192,7 @@ services:
     node: pve-gpu
     runtime: Docker
     endpoint: 192.168.1.61:2283
-    public_host: photos.burney.network
+    public_host: immich.burney.network
     state: running
     data_class: irreplaceable
     importance: critical
@@ -222,7 +205,7 @@ services:
     node: k3s-core
     runtime: containerd / k3s pod
     endpoint: NodePort 30081
-    public_host: notes.burney.network
+    public_host: trilium.burney.network
     state: running
     data_class: irreplaceable
     importance: high
@@ -324,7 +307,7 @@ services:
     host: burndev
     runtime: mergerfs + kernel nfsd
     endpoint: 192.168.1.50:/ (fsid=0)
-    public_host: SMB pool
+    state_detail: LAN share of the mergerfs pool (was recorded as public_host "SMB pool"); not published at the edge
     state: running
     data_class: mostly_replaceable
     importance: high
@@ -499,39 +482,28 @@ services:
   - name: app-data backup runner
     host: lxc-115
     node: pve-core
-    runtime: cron 04:00 + bash (/opt/homelab)
+    runtime: cron 04:00 + bash (/opt/homelab/current)
     endpoint: n/a
     state: running
     state_detail: >
-      PyYAML installed, hosts.yaml reconciled, standalone burndev-media added,
-      k3s scale-back bug fixed. Supervised backup completed 2026-10-22 with
-      9 guests, 1 standalone host, 3 postgres targets, 3 k3s nodes (18G).
-      Runner code and config/hosts.yaml are deployed to /opt/homelab on LXC 115
-      local disk; cron no longer reads the NAS mirror. Deploy with
-      scripts/deploy-backup-runner.sh and check drift with
-      scripts/check-backup-runner-drift.sh.
-      Backup root moved to $NAS_ROOT/backups/homelab/current because legacy
-      directories have NFS ownership that blocks the unprivileged runner.
-      The runner now writes $NAS_ROOT/backups/homelab/backup-status.json for
+      Code and inventory are releases under /opt/homelab on the runner
+      (deploy-backup-runner.sh, check-backup-runner-drift.sh). Data goes to
+      $NAS_ROOT/backups/homelab/current; backup-status.json there is read by
       monitoring.
     data_class: n/a
     importance: critical
-    backup_status: guest app-data backed up daily to Synology; restore tested for tasks.md files and paperless postgres dump; monitored by Grafana
+    backup_status: monthly restore drill (one sampled target)
     verified: "2026-10-22"
 
   - name: backup monitoring
     host: burndev / kwsdisplay
     runtime: cron + node-exporter textfile + Grafana alerting
-    endpoint: Grafana alerts -> HA webhook
+    endpoint: Grafana
     state: running
     state_detail: >
-      scripts/backup-metrics.sh runs every 5 minutes on burndev and exposes
-      backup freshness metrics via the node-exporter textfile collector.
-      Grafana on kwsdisplay provisions 10 backup alert rules plus a webhook
-      contact point to Home Assistant. Alerts fire on job failure, stale
-      backups, incomplete targets, low storage, collector outage, and
-      textfile scrape errors. Synthetic failure test succeeded; firing
-      notifications delivered to Home Assistant.
+      scripts/backup-metrics.sh publishes backup freshness every 5 minutes
+      through the node-exporter textfile collector. The homelab-backups alert
+      rules are paused and no notification destination is configured.
     data_class: n/a
     importance: critical
     backup_status: n/a
@@ -563,15 +535,13 @@ service_groups:
       - flaresolverr
     notes: >
       Migrated from Proxmox LXCs to burndev Docker as of 2026-10.
-      Servarr compose is Git-managed under docker/servarr/; deploy with
-      scripts/deploy-servarr.sh and check drift with
-      scripts/check-servarr-drift.sh.
+      Deploy with make deploy-stacks HOST=burndev STACK=servarr; drift shows
+      in make stacks-check.
 
   - name: docker_apps
     members:
       - Vikunja
       - Actual Budget
-      - RackPeek
       - tasks.md
       - Karakeep
       - Paperless-ngx

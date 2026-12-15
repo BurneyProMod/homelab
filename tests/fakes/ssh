@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Fake ssh: records "ssh <target> <command>" and simulates the guests/k3s.
+# Like real ssh, options end at the first word that is not one (the target);
+# everything after it is the remote command, "-n" in `kubectl -n ns` included.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|-J|-i|-p|-l) shift 2 ;;
+    -n|-T|-t|-q) shift ;;
+    *) break ;;
+  esac
+done
+target="${1:-}"
+shift || true
+cmd="$*"
+echo "ssh $target $cmd" >> "$FAKE_LOG"
+S="$SANDBOX"
+
+case "$cmd" in
+  "sudo kubectl "*)
+    # A k3s node: tests/fixtures/fake-kube.py plays the API server. Every
+    # argument scripts/k3s_maintenance.py sends is a plain word.
+    # shellcheck disable=SC2086
+    exec python3 "$REPO_DIR/tests/fixtures/fake-kube.py" ${cmd#sudo kubectl } ;;
+  "pct exec "*" -- "*)
+    # A Caddy LXC: run the command locally against $SANDBOX/lxc/<id> with the
+    # fake caddy/keepalived/systemctl from $SANDBOX/lxcbin (tests/test_deploy_caddy.sh).
+    id="$(sed -E 's/^pct exec ([0-9]+) -- .*/\1/' <<< "$cmd")"
+    [ -e "$S/lxc-down-$id" ] && { echo "ssh: connect to host: timed out" >&2; exit 255; }
+    ROOT="$S/lxc/$id" LXC_ID="$id" CADDY_BIN="$S/lxcbin/caddy" CADDY_HEALTH_CMD="$S/lxcbin/health" \
+      CADDY_HEALTH_TIMEOUT=0 PATH="$S/lxcbin:$PATH" bash -c "${cmd#*-- }"
+    exit $? ;;
+  *"pvesh get "*)
+    # Answer from $SANDBOX/pvesh/<path with / as _>.json (tests/fixtures/pve.py).
+    path="$(sed -E 's/.*pvesh get ([^ ]+).*/\1/' <<< "$cmd")"
+    f="$S/pvesh/$(tr '/' '_' <<< "$path").json"
+    [ -f "$f" ] || { echo "fake pvesh: no such path $path" >&2; exit 2; }
+    cat "$f" ;;
+  "docker volume ls -q")
+    [ -e "$S/fail-volumes" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+    cat "$S/volumes" 2>/dev/null ;;
+  *"verify-owners"*)
+    # restore-app-data.sh: apply .owners and check it ($S/owner-mismatch: a path keeps the wrong owner).
+    [ -e "$S/owner-mismatch" ] && { echo "verify-owners: 1 path(s) with the wrong owner" >&2; exit 1; }
+    exit 0 ;;
+  *"PRAGMA integrity_check"*)
+    # SQLite snapshot (backup) or restored copy (restore): $S/sqlite-corrupt fails the check.
+    [ -e "$S/sqlite-corrupt" ] && { echo "integrity_check: database disk image is malformed" >&2; exit 1; }
+    exit 0 ;;
+  *"find . "*-printf*)
+    # Ownership manifest for the fake data.txt the fake rsync writes.
+    printf '%s|%s|d|\n%s|%s|f|data.txt\n' "$(id -u)" "$(id -g)" "$(id -u)" "$(id -g)" ;;
+  *"test ! -e "*)
+    [ -e "$S/remote-exists" ] && exit 1 ;;
+  *"docker compose -f "*" ps --services --status running"*)
+    [ -e "$S/fail-ps" ] && exit 1
+    cat "$S/compose-running" 2>/dev/null || printf 'web\nworker\n' ;;
+  *"docker compose -f "*" stop"*)
+    [ -e "$S/fail-stop" ] && exit 1 ;;
+  *"docker compose -f "*" start"*)
+    [ -e "$S/fail-start" ] && exit 1 ;;
+  *"docker compose -f "*" pause"*)
+    [ -e "$S/fail-pause" ] && exit 1 ;;
+  *"docker compose -f "*" unpause"*)
+    [ -e "$S/fail-unpause" ] && exit 1 ;;
+  *"docker exec "*" pg_dump"*)
+    [ -e "$S/fail-pg" ] && { echo "pg_dump: error: connection failed" >&2; exit 1; }
+    echo "-- PostgreSQL database cluster dump"
+    echo "CREATE TABLE t (id int);"
+    [ -e "$S/pg-truncated" ] || echo "-- PostgreSQL database cluster dump complete" ;;
+  *) : ;;
+esac
+exit 0

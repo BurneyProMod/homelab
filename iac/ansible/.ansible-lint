@@ -5,7 +5,6 @@ offline: true
 exclude_paths:
   - .venv/
   - collections/
-  - playbooks/archive/
 skip_list:
   - var-naming[no-role-prefix]   # roles predate the convention
   - name[template]               # task names start with "{{ stack }}:" by design

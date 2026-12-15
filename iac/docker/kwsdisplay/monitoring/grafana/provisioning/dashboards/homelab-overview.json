@@ -412,7 +412,7 @@
    },
    "gridPos": {
     "h": 3,
-    "w": 8,
+    "w": 6,
     "x": 0,
     "y": 3
    },
@@ -499,19 +499,9 @@
      "mappings": [
       {
        "options": {
-        "314": {
-         "text": "Immich host is down",
-         "index": 0,
-         "color": "#D5202F"
-        },
-        "229": {
-         "text": "Immich is down",
-         "index": 1,
-         "color": "#D5202F"
-        },
         "0": {
          "color": "#1B2A22",
-         "index": 2,
+         "index": 0,
          "text": "Online"
         }
        },
@@ -523,16 +513,6 @@
          "color": "#D5202F",
          "index": 0,
          "text": "pve-exu is down"
-        },
-        "314": {
-         "text": "Immich host is down",
-         "index": 1,
-         "color": "#D5202F"
-        },
-        "229": {
-         "text": "Immich is down",
-         "index": 2,
-         "color": "#D5202F"
         }
        },
        "type": "value"
@@ -543,16 +523,6 @@
          "color": "#E5A138",
          "index": 0,
          "text": "Monitoring is down"
-        },
-        "314": {
-         "text": "Immich host is down",
-         "index": 1,
-         "color": "#D5202F"
-        },
-        "229": {
-         "text": "Immich is down",
-         "index": 2,
-         "color": "#D5202F"
         }
        },
        "type": "value"
@@ -708,8 +678,8 @@
    },
    "gridPos": {
     "h": 3,
-    "w": 8,
-    "x": 8,
+    "w": 6,
+    "x": 6,
     "y": 3
    },
    "id": 6,
@@ -738,7 +708,7 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"}[3m])) * 317)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"}[3m])) * 314) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.61:2283\"}[3m])) * 229) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"} == 1))\n)) != 0)",
+     "expr": "((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"}[3m])) * 317)\n)) != 0)",
      "legendFormat": "Status",
      "refId": "A",
      "instant": true,
@@ -749,7 +719,7 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "(1 - avg(rate(node_cpu_seconds_total{job=\"node-hosts\", instance=\"192.168.1.31:9100\", mode=\"idle\"}[1m]))) * 100 and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"}[3m])) * 317)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"}[3m])) * 314) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.61:2283\"}[3m])) * 229) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"} == 1))\n)) == 0)",
+     "expr": "(1 - avg(rate(node_cpu_seconds_total{job=\"node-hosts\", instance=\"192.168.1.31:9100\", mode=\"idle\"}[1m]))) * 100 and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"}[3m])) * 317)\n)) == 0)",
      "legendFormat": "CPU",
      "refId": "B",
      "instant": true,
@@ -760,7 +730,7 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "(100 * (1 - node_memory_MemAvailable_bytes{job=\"node-hosts\", instance=\"192.168.1.31:9100\"} / node_memory_MemTotal_bytes{job=\"node-hosts\", instance=\"192.168.1.31:9100\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"}[3m])) * 317)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"}[3m])) * 314) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.61:2283\"}[3m])) * 229) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"} == 1))\n)) == 0)",
+     "expr": "(100 * (1 - node_memory_MemAvailable_bytes{job=\"node-hosts\", instance=\"192.168.1.31:9100\"} / node_memory_MemTotal_bytes{job=\"node-hosts\", instance=\"192.168.1.31:9100\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"}[3m])) * 317)\n)) == 0)",
      "legendFormat": "RAM",
      "refId": "C",
      "instant": true,
@@ -771,7 +741,7 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "(100 * (1 - node_filesystem_avail_bytes{job=\"node-hosts\", instance=\"192.168.1.31:9100\", mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"node-hosts\", instance=\"192.168.1.31:9100\", mountpoint=\"/\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"}[3m])) * 317)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"}[3m])) * 314) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.61:2283\"}[3m])) * 229) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"} == 1))\n)) == 0)",
+     "expr": "(100 * (1 - node_filesystem_avail_bytes{job=\"node-hosts\", instance=\"192.168.1.31:9100\", mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"node-hosts\", instance=\"192.168.1.31:9100\", mountpoint=\"/\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.31\"}[3m])) * 317)\n)) == 0)",
      "legendFormat": "Disk",
      "refId": "D",
      "instant": true,
@@ -809,6 +779,292 @@
          "color": "#D5202F",
          "index": 0,
          "text": "pve-gpu is down"
+        }
+       },
+       "type": "value"
+      },
+      {
+       "options": {
+        "314": {
+         "color": "#D5202F",
+         "index": 0,
+         "text": "Immich host is down"
+        }
+       },
+       "type": "value"
+      },
+      {
+       "options": {
+        "229": {
+         "color": "#D5202F",
+         "index": 0,
+         "text": "Immich is down"
+        }
+       },
+       "type": "value"
+      },
+      {
+       "options": {
+        "900": {
+         "color": "#E5A138",
+         "index": 0,
+         "text": "Monitoring is down"
+        }
+       },
+       "type": "value"
+      }
+     ],
+     "max": null,
+     "min": null,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#E5A138",
+        "value": null
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "B"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "mappings",
+        "value": []
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "#1B2A22",
+           "value": null
+          },
+          {
+           "color": "#E5A138",
+           "value": 60
+          },
+          {
+           "color": "#D5202F",
+           "value": 80
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "C"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "mappings",
+        "value": []
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "#1B2A22",
+           "value": null
+          },
+          {
+           "color": "#E5A138",
+           "value": 60
+          },
+          {
+           "color": "#D5202F",
+           "value": 80
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "D"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "mappings",
+        "value": []
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "#1B2A22",
+           "value": null
+          },
+          {
+           "color": "#E5A138",
+           "value": 60
+          },
+          {
+           "color": "#D5202F",
+           "value": 80
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 3,
+    "w": 6,
+    "x": 12,
+    "y": 3
+   },
+   "id": 7,
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "text": {
+     "titleSize": 11,
+     "valueSize": 17
+    },
+    "textMode": "value_and_name",
+    "justifyMode": "center",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.6.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "PBFA97CFB590B2093"
+     },
+     "expr": "((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"}[3m])) * 316)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"}[3m])) * 314) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.61:2283/api/server/ping\"}[3m])) * 229) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"} == 1))\n)) != 0)",
+     "legendFormat": "Status",
+     "refId": "A",
+     "instant": true,
+     "range": false
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "PBFA97CFB590B2093"
+     },
+     "expr": "(1 - avg(rate(node_cpu_seconds_total{job=\"node-hosts\", instance=\"192.168.1.32:9100\", mode=\"idle\"}[1m]))) * 100 and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"}[3m])) * 316)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"}[3m])) * 314) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.61:2283/api/server/ping\"}[3m])) * 229) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"} == 1))\n)) == 0)",
+     "legendFormat": "CPU",
+     "refId": "B",
+     "instant": true,
+     "range": false
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "PBFA97CFB590B2093"
+     },
+     "expr": "(100 * (1 - node_memory_MemAvailable_bytes{job=\"node-hosts\", instance=\"192.168.1.32:9100\"} / node_memory_MemTotal_bytes{job=\"node-hosts\", instance=\"192.168.1.32:9100\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"}[3m])) * 316)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"}[3m])) * 314) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.61:2283/api/server/ping\"}[3m])) * 229) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"} == 1))\n)) == 0)",
+     "legendFormat": "RAM",
+     "refId": "C",
+     "instant": true,
+     "range": false
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "PBFA97CFB590B2093"
+     },
+     "expr": "(100 * (1 - node_filesystem_avail_bytes{job=\"node-hosts\", instance=\"192.168.1.32:9100\", mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"node-hosts\", instance=\"192.168.1.32:9100\", mountpoint=\"/\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"}[3m])) * 316)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"}[3m])) * 314) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.61:2283/api/server/ping\"}[3m])) * 229) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.61\"} == 1))\n)) == 0)",
+     "legendFormat": "Disk",
+     "refId": "D",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "title": "pve-gpu",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "prometheus",
+    "uid": "PBFA97CFB590B2093"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "custom": {},
+     "mappings": [
+      {
+       "options": {
+        "0": {
+         "color": "#1B2A22",
+         "index": 0,
+         "text": "Online"
+        }
+       },
+       "type": "value"
+      },
+      {
+       "options": {
+        "320": {
+         "color": "#D5202F",
+         "index": 0,
+         "text": "burndev is down"
         }
        },
        "type": "value"
@@ -868,7 +1124,7 @@
         "224": {
          "color": "#D5202F",
          "index": 0,
-         "text": "Qbit is down"
+         "text": "qBittorrent is down"
         }
        },
        "type": "value"
@@ -1034,11 +1290,11 @@
    },
    "gridPos": {
     "h": 3,
-    "w": 8,
-    "x": 16,
+    "w": 6,
+    "x": 18,
     "y": 3
    },
-   "id": 7,
+   "id": 12,
    "options": {
     "colorMode": "background_solid",
     "graphMode": "none",
@@ -1064,7 +1320,7 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"}[3m])) * 316)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://jellyfin.lan\"}[3m])) * 230) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://sonarr.lan\"}[3m])) * 228) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://radarr.lan\"}[3m])) * 227) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://lidarr.lan\"}[3m])) * 226) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://prowlarr.lan\"}[3m])) * 225) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://qbit.lan\"}[3m])) * 224) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\n)) != 0)",
+     "expr": "((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"}[3m])) * 320)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8096/health\"}[3m])) * 230) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8989/ping\"}[3m])) * 228) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:7878/ping\"}[3m])) * 227) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8686/ping\"}[3m])) * 226) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:9696/ping\"}[3m])) * 225) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8889/\"}[3m])) * 224) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\n)) != 0)",
      "legendFormat": "Status",
      "refId": "A",
      "instant": true,
@@ -1075,7 +1331,7 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "(1 - avg(rate(node_cpu_seconds_total{job=\"node-hosts\", instance=\"192.168.1.32:9100\", mode=\"idle\"}[1m]))) * 100 and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"}[3m])) * 316)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://jellyfin.lan\"}[3m])) * 230) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://sonarr.lan\"}[3m])) * 228) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://radarr.lan\"}[3m])) * 227) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://lidarr.lan\"}[3m])) * 226) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://prowlarr.lan\"}[3m])) * 225) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://qbit.lan\"}[3m])) * 224) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\n)) == 0)",
+     "expr": "(1 - avg(rate(node_cpu_seconds_total{job=\"node-hosts\", instance=\"192.168.1.50:9100\", mode=\"idle\"}[1m]))) * 100 and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"}[3m])) * 320)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8096/health\"}[3m])) * 230) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8989/ping\"}[3m])) * 228) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:7878/ping\"}[3m])) * 227) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8686/ping\"}[3m])) * 226) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:9696/ping\"}[3m])) * 225) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8889/\"}[3m])) * 224) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\n)) == 0)",
      "legendFormat": "CPU",
      "refId": "B",
      "instant": true,
@@ -1086,7 +1342,7 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "(100 * (1 - node_memory_MemAvailable_bytes{job=\"node-hosts\", instance=\"192.168.1.32:9100\"} / node_memory_MemTotal_bytes{job=\"node-hosts\", instance=\"192.168.1.32:9100\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"}[3m])) * 316)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://jellyfin.lan\"}[3m])) * 230) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://sonarr.lan\"}[3m])) * 228) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://radarr.lan\"}[3m])) * 227) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://lidarr.lan\"}[3m])) * 226) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://prowlarr.lan\"}[3m])) * 225) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://qbit.lan\"}[3m])) * 224) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\n)) == 0)",
+     "expr": "(100 * (1 - node_memory_MemAvailable_bytes{job=\"node-hosts\", instance=\"192.168.1.50:9100\"} / node_memory_MemTotal_bytes{job=\"node-hosts\", instance=\"192.168.1.50:9100\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"}[3m])) * 320)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8096/health\"}[3m])) * 230) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8989/ping\"}[3m])) * 228) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:7878/ping\"}[3m])) * 227) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8686/ping\"}[3m])) * 226) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:9696/ping\"}[3m])) * 225) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8889/\"}[3m])) * 224) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\n)) == 0)",
      "legendFormat": "RAM",
      "refId": "C",
      "instant": true,
@@ -1097,14 +1353,14 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "(100 * (1 - node_filesystem_avail_bytes{job=\"node-hosts\", instance=\"192.168.1.32:9100\", mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"node-hosts\", instance=\"192.168.1.32:9100\", mountpoint=\"/\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"}[3m])) * 316)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://jellyfin.lan\"}[3m])) * 230) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://sonarr.lan\"}[3m])) * 228) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://radarr.lan\"}[3m])) * 227) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://lidarr.lan\"}[3m])) * 226) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://prowlarr.lan\"}[3m])) * 225) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://qbit.lan\"}[3m])) * 224) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.32\"} == 1))\n)) == 0)",
+     "expr": "(100 * (1 - node_filesystem_avail_bytes{job=\"node-hosts\", instance=\"192.168.1.50:9100\", mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"node-hosts\", instance=\"192.168.1.50:9100\", mountpoint=\"/\"})) and on() ((max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"}[3m])) * 320)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8096/health\"}[3m])) * 230) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8989/ping\"}[3m])) * 228) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:7878/ping\"}[3m])) * 227) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8686/ping\"}[3m])) * 226) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:9696/ping\"}[3m])) * 225) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://192.168.1.50:8889/\"}[3m])) * 224) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.50\"} == 1))\n)) == 0)",
      "legendFormat": "Disk",
      "refId": "D",
      "instant": true,
      "range": false
     }
    ],
-   "title": "pve-gpu",
+   "title": "burndev",
    "type": "stat"
   },
   {
@@ -1525,7 +1781,7 @@
       "type": "prometheus",
       "uid": "PBFA97CFB590B2093"
      },
-     "expr": "  ((sum(1 - min(up{job=\"node-hosts\", instance=\"192.168.1.50:9100\"})) == 1) * 304)\nor\n  (clamp_max(count(smartmon_device_smart_healthy{instance=\"192.168.1.50:9100\", disk=~\"/dev/sd[a-e]\"} != 1), 1) * 303)\nor\n  (100 * (1 - sum(node_filesystem_avail_bytes{job=\"node-hosts\", instance=\"192.168.1.50:9100\", mountpoint=~\"/data/disks/disk[0-9]+\"})\n              / sum(node_filesystem_size_bytes{job=\"node-hosts\", instance=\"192.168.1.50:9100\", mountpoint=~\"/data/disks/disk[0-9]+\"})))",
+     "expr": "  ((sum(1 - min(up{job=\"node-hosts\", instance=\"192.168.1.50:9100\"})) == 1) * 304)\nor\n  (clamp_max(count((smartmon_device_smart_healthy{instance=\"192.168.1.50:9100\"} != 1) * on(instance, disk) group_left(serial_number) smartmon_device_info{instance=\"192.168.1.50:9100\", serial_number=~\"ZXA2A33D|ZR50CADF|9RGLH1XC|7PK9BHRC|WSD86GRJ\"}), 1) * 303)\nor\n  (((count(smartmon_device_info{instance=\"192.168.1.50:9100\", serial_number=~\"ZXA2A33D|ZR50CADF|9RGLH1XC|7PK9BHRC|WSD86GRJ\"}) or vector(0)) < 5) * 0 + 303)\nor\n  (100 * (1 - sum(node_filesystem_avail_bytes{job=\"node-hosts\", instance=\"192.168.1.50:9100\", mountpoint=~\"/data/disks/disk[0-9]+\"})\n              / sum(node_filesystem_size_bytes{job=\"node-hosts\", instance=\"192.168.1.50:9100\", mountpoint=~\"/data/disks/disk[0-9]+\"})))",
      "legendFormat": "burntv",
      "instant": true,
      "range": false,
@@ -1553,6 +1809,16 @@
          "color": "#1B2A22",
          "index": 0,
          "text": "Online"
+        }
+       },
+       "type": "value"
+      },
+      {
+       "options": {
+        "321": {
+         "color": "#D5202F",
+         "index": 0,
+         "text": "Home Assistant host is down"
         }
        },
        "type": "value"
@@ -1626,7 +1892,7 @@
       "uid": "PBFA97CFB590B2093"
      },
      "editorMode": "code",
-     "expr": "max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://homeassistant.lan:8123\"}[3m])) * 209)\n)",
+     "expr": "(max(\n  (1 - min(up{job=\"blackbox-http\"})) * 900\nor\n  ((1 - min_over_time(probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.129\"}[3m])) * 321)\nor\n  (((1 - min_over_time(probe_success{job=\"blackbox-http\", instance=\"http://homeassistant.lan:8123/manifest.json\"}[3m])) * 209) and on() (probe_success{job=\"blackbox-icmp\", instance=\"192.168.1.129\"} == 1))\n))",
      "instant": true,
      "range": false,
      "refId": "A",

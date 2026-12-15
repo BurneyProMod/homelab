@@ -1,8 +1,12 @@
 ---
 # App-data backup runner settings that are not per-host.
 # Per-host backup fields (label, type, sources) live on each host/guest in
-# inventory/hosts.yml under `backup:`. scripts/render-backup-config.py merges
-# both into config/hosts.yaml, the manifest backup-app-data.sh reads.
+# inventory/hosts.yml under `backup:`. scripts/backup_plan.py reads both files
+# directly for backup-app-data.sh, restore-app-data.sh and the runner deploy.
+# Read by scripts: pg_targets, backup.runner, backup.schedule (backup_plan.py)
+# and nas.mount_paths (check-app-data-freshness.py). network, the rest of nas,
+# k3s, backup.ssh_key and backup.runner_uid are records only: no script reads
+# them, so changing them changes nothing.
 
 network:
   gateway: 192.168.1.1
@@ -18,8 +22,18 @@ nas:
     burndev: /mnt/syn
   backup_root: backups/homelab
 
-# Postgres-dump targets (pg_dumpall). Must match a backup label in hosts.yml.
-pg_targets: [immich, paperless, authentik]
+# Postgres-dump targets. `label` must match a backup label in hosts.yml.
+#   container: the Postgres container on that guest (exact name, no guessing)
+#   user:      role used for the dump
+#   scope:     cluster  = pg_dumpall (all databases + roles)  -> cluster_<ts>.sql
+#              database = pg_dump of `database` only            -> db-<name>_<ts>.sql
+# Values verified 2026-12-12 against live containers and the dumps on the NAS:
+# immich's dumps are full-cluster; paperless and authentik have only ever had
+# single-database dumps (their images have no `postgres` role).
+pg_targets:
+  - { label: immich, container: immich_postgres, user: postgres, scope: cluster }
+  - { label: paperless, container: paperless-db-1, user: paperless, scope: database, database: paperless }
+  - { label: authentik, container: authentik-postgresql-1, user: authentik, scope: database, database: authentik }
 
 k3s:
   server: k3s-exu                  # initial control-plane
