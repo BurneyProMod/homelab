@@ -91,7 +91,9 @@ burndev (`iac/backup/burndev-user.cron`). Per-check logs are in
 `homelab-health`). Run one check by hand:
 
 ```bash
-bash scripts/homelab-health-check.sh caddy k8s
+make status                     # local snapshot, no host connections
+make check CHECK=caddy          # refresh one log, leave nightly metrics alone
+make ansible-health HOST=lxc-114 # failed units, containers and disk
 ```
 
 One-time setup (root) so the metrics file is writable by npburney:

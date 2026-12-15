@@ -5,6 +5,7 @@ health() { # args: checks
   mkdir -p "$SANDBOX/tf" "$SANDBOX/ha"
   cat > "$SANDBOX/fake-ansible" <<'SH'
 #!/bin/sh
+touch "$SANDBOX/asked-docker"
 echo 'h1 | CHANGED | rc=0 | (stdout) 2'
 echo 'h2 | UNREACHABLE! => {"msg": "timed out"}'
 SH
@@ -39,7 +40,8 @@ test_failed_check_records_its_exit_code() {
 test_partial_run_does_not_replace_the_metrics() {
   mkdir -p "$SANDBOX/tf"; echo "full set" > "$SANDBOX/tf/homelab_health.prom"
   health ha-backup
-  assert_eq "$RC" 0
+  assert_eq "$RC" 1
+  [ ! -e "$SANDBOX/asked-docker" ] || fail "partial run polled Docker"
   assert_eq "$(cat "$SANDBOX/tf/homelab_health.prom")" "full set"
   assert_file_contains "$SANDBOX/h.log" "metrics not published"
 }
@@ -67,4 +69,38 @@ test_cron_path_finds_kubectl_in_usr_local_bin() {
   PATH=/usr/bin:/bin HEALTH_EXTRA_PATH="$SANDBOX/localbin" health k8s
   [ -s "$SANDBOX/kubectl.called" ] || fail "kubectl in HEALTH_EXTRA_PATH was not found: $(cat "$SANDBOX/state/health/k8s.log")"
   assert_file_lacks "$SANDBOX/state/health/k8s.log" "kubectl not found"
+}
+
+test_status_reports_failures_without_live_queries() {
+  mkdir -p "$SANDBOX/tf"
+  local f="$SANDBOX/tf/homelab_health.prom" c
+  {
+    for c in stacks k8s inventory validate backup-runner backup-freshness ha-backup; do
+      echo "homelab_check_exit_code{check=\"$c\"} 0"
+    done
+    echo 'homelab_check_exit_code{check="caddy"} 2'
+    echo 'homelab_containers_check_ok{host="pi"} 0'
+    echo 'homelab_containers_unhealthy{host="media"} 2'
+    echo "homelab_health_last_run_timestamp $(date +%s)"
+  } > "$f"
+  health --status
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/h.log" "ERROR caddy $SANDBOX/state/health/caddy.log"
+  assert_file_contains "$SANDBOX/h.log" "UNREACHABLE pi"
+  assert_file_contains "$SANDBOX/h.log" "UNHEALTHY media 2"
+  [ ! -e "$SANDBOX/asked-docker" ] || fail "status polled Docker"
+  sed -i '$s/ [0-9]*$/ 1/' "$f"
+  health --status
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/h.log" "STALE"
+  : > "$f"
+  health --status
+  assert_eq "$RC" 2
+  assert_file_contains "$SANDBOX/h.log" "Incomplete"
+}
+
+test_unknown_check_rejected_before_writing_logs() {
+  health ../unknown
+  assert_eq "$RC" 2
+  [ ! -e "$SANDBOX/state/unknown.log" ] || fail "unexpected log"
 }

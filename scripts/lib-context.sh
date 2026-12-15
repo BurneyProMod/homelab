@@ -16,6 +16,25 @@
 
 K3S_CONTEXT=""
 
+# Apply prerequisites before secrets, then apps. Never diff secrets.
+K3S_BASE=(iac/kubernetes/namespaces/tools.yaml iac/kubernetes/storage/manyfold-data-pv.yaml)
+K3S_APPS=(iac/kubernetes/apps/default.yaml iac/kubernetes/apps/tools.yaml)
+
+diff_manifests() {
+  local f output rc result=0
+  for f in "${K3S_BASE[@]}" "${K3S_APPS[@]}"; do
+    rc=0
+    output="$(kc diff -f "$f" 2>&1)" || rc=$?
+    case "$rc" in
+      0) echo "OK: $f"; continue ;;
+      1) echo "DRIFT: $f"; if (( result == 0 )); then result=1; fi ;;
+      *) echo "ERROR: kubectl diff $f failed (exit $rc)"; result=2 ;;
+    esac
+    printf '%s\n' "$output"
+  done
+  return "$result"
+}
+
 _k3s_pins() {
   python3 - "${HOMELAB_NETWORK_YML:-$(dirname "${BASH_SOURCE[0]}")/../inventory/network.yml}" <<'PY'
 import sys, yaml

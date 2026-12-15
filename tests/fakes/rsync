@@ -9,7 +9,7 @@ for a in "$@"; do
   case "$a" in -*) ;; *:*) remote=true ;; esac
 done
 if ! $remote; then
-  exec /usr/bin/rsync "$@"
+  exec "${REAL_RSYNC:-/usr/bin/rsync}" "$@"
 fi
 # Simulate the runner being killed mid-copy (tests the EXIT trap).
 if [ -e "$SANDBOX/kill-on-rsync" ] && [[ "$*" == *"$(cat "$SANDBOX/kill-on-rsync")"* ]]; then

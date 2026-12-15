@@ -96,26 +96,29 @@ def err(rule: str, msg: str) -> None:
 
 
 hosts = yaml.safe_load((ROOT / "inventory/hosts.yml").read_text())
-listed: set[str] = set()
+network = yaml.safe_load((ROOT / "inventory/network.yml").read_text())
 host_stacks: dict[str, list[str]] = {}
 for h in hosts["physical_hosts"]:
-    listed |= {f"{h['id']}/{s}" for s in h.get("stacks", [])}
     host_stacks[h["id"]] = h.get("stacks", [])
 for kind in ("lxc", "vm"):
     for g in hosts["guests"][kind]:
-        listed |= {f"{g['name']}/{s}" for s in g.get("stacks", [])}
         host_stacks[g["name"]] = g.get("stacks", [])
         if g.get("role") != "k3s" and "backup" not in g:
             err("backup", f"guest {g['id']} {g['name']}: no `backup:` field")
 
-for entry in sorted(listed):
-    d, st = entry.split("/", 1)
-    if not (STACKS / d / st / "compose.yaml").exists():
-        if not (STACKS / "_shared" / st / "compose.yaml").exists():
-            err("stacks", f"{d}: lists stack {st!r} in inventory/hosts.yml, but there is "
-                          f"no iac/docker/{d}/{st}/ or iac/docker/_shared/{st}/")
-        listed.add(f"_shared/{st}")
+def stack_key(host, stack):
+    if (STACKS / host / stack / "compose.yaml").exists():
+        return f"{host}/{stack}"
+    if not (STACKS / "_shared" / stack / "compose.yaml").exists():
+        err("stacks", f"{host}: lists stack {stack!r} in inventory/hosts.yml, but there is "
+                      f"no iac/docker/{host}/{stack}/ or iac/docker/_shared/{stack}/")
+    return f"_shared/{stack}"
 
+
+keys = {host: {st: stack_key(host, st) for st in stacks}
+        for host, stacks in host_stacks.items()}
+listed = {key for group in keys.values() for key in group.values()}
+compose_docs = {}
 require_compose()
 
 def stack_files(stack_dir: Path) -> list[str]:
@@ -142,7 +145,7 @@ for compose in sorted(STACKS.glob("*/*/compose.yaml")):
     )
     if res.returncode:
         err("stacks", f"{key}: docker compose config: {res.stderr.strip()[:200]}")
-    doc = yaml.safe_load(compose.read_text())
+    doc = compose_docs[key] = yaml.safe_load(compose.read_text())
     for v in unguarded_binds(doc, policy.get("guarded_mounts") or []):
         err("mounts", f"{key}/{v}")
     for v in literal_credentials(doc):
@@ -177,22 +180,12 @@ for compose in sorted(STACKS.glob("*/*/compose.yaml")):
         err("health", f"{sid}: no healthcheck (add one, or exempt it in iac/docker/policy.yml)")
 
 
-
-def stack_doc(d: str, st: str) -> dict:
-    """A host's compose doc for a stack ({} if missing: the stacks rule reports it)."""
-    for f in (STACKS / d / st / "compose.yaml", STACKS / "_shared" / st / "compose.yaml"):
-        if f.exists():
-            return yaml.safe_load(f.read_text()) or {}
-    return {}
-
-
-AUTOHEAL_NEVER = policy.get("autoheal_never", {}) or {}
-for d, sts in sorted(host_stacks.items()):
-    if "autoheal" in sts:
-        for v in autoheal_violations(stack_doc(d, "autoheal"),
-                                     {st: stack_doc(d, st) for st in sts if st != "autoheal"},
-                                     AUTOHEAL_NEVER):
-            err("autoheal", f"{d}/{v}")
+for host, group in sorted(keys.items()):
+    if "autoheal" in group:
+        others = {st: compose_docs.get(key, {}) for st, key in group.items() if st != "autoheal"}
+        for v in autoheal_violations(compose_docs.get(group["autoheal"], {}), others,
+                                     policy.get("autoheal_never") or {}):
+            err("autoheal", f"{host}/{v}")
 
 for sid in sorted(set(HEALTH_EXEMPT) - used_exemptions):
     err("health", f"{sid}: stale exemption in iac/docker/policy.yml")
@@ -229,16 +222,14 @@ dashboards = {f.name: f.read_text()
               for f in sorted((MON / "grafana/provisioning/dashboards").glob("*.json"))}
 for v in selector_violations(dashboards, prom):
     err("monitor", v)
-for v in icmp_violations(yaml.safe_load((ROOT / "inventory/hosts.yml").read_text()),
-                         yaml.safe_load((ROOT / "inventory/network.yml").read_text()), prom):
+for v in icmp_violations(hosts, network, prom):
     err("monitor", v)
 alert_rules = yaml.safe_load((MON / "grafana/provisioning/alerting/alert_rules.yml").read_text())
 for v in alert_rule_violations(alert_rules) + rule_shape_violations(alert_rules):
     err("monitor", v)
-for v in disk_rule_violations(yaml.safe_load((ROOT / "inventory/hosts.yml").read_text()), alert_rules):
+for v in disk_rule_violations(hosts, alert_rules):
     err("monitor", v)
 
-network = yaml.safe_load((ROOT / "inventory/network.yml").read_text())
 for v in edge_violations(caddy_sites((ROOT / "config/caddy/Caddyfile").read_text()),
                          network.get("public_hosts") or []):
     err("edge", v)

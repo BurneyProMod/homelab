@@ -45,5 +45,6 @@ run k8s-pv kubectl --context "$K3S_CONTEXT" get pv -o json
 kubectl --context "$K3S_CONTEXT" diff -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >"$OUT/k8s-diff.txt" 2>&1; echo "k8s diff exit=$? (0 clean, 1 drift, >1 error)" | tee "$OUT/k8s-diff.rc"
 else
   echo "FAIL k8s (cluster identity check failed; skipped)"
+  exit 2  # Do not compare a previous run's Kubernetes evidence.
 fi
 echo "Raw state in $OUT"

@@ -26,25 +26,30 @@
       changed_when: false
       failed_when: false
 
+    - name: List unhealthy containers on Compose hosts
+      ansible.builtin.command:
+        argv: [docker, ps, --filter, health=unhealthy, --format, "{{ '{{.Names}}' }}"]
+      when: "'stack_hosts' in group_names"
+      register: unhealthy
+      changed_when: false
+      failed_when: false
+
     - name: Read root filesystem usage
-      ansible.builtin.set_fact:
-        root_used_percent: >-
-          {{ (100 * (1 - (ansible_mounts | selectattr('mount', 'equalto', '/') | map(attribute='size_available') | first)
-          / (ansible_mounts | selectattr('mount', 'equalto', '/') | map(attribute='size_total') | first))) | round(1) }}
+      ansible.builtin.command: df --output=pcent /
+      register: root_disk
+      changed_when: false
 
     - name: Report
+      vars:
+        root_used_percent: "{{ root_disk.stdout_lines[-1] | trim | replace('%', '') | int }}"
       ansible.builtin.debug:
         msg:
+          - "failed units: {{ failed_units.stderr if failed_units.rc else failed_units.stdout_lines | map('split') | map('first') | list }}"
+          - "unhealthy containers: {{ 'n/a' if unhealthy is skipped else (unhealthy.stderr if unhealthy.rc else unhealthy.stdout_lines) }}"
+          - "root disk: {{ root_used_percent }}% used (limit {{ disk_warn_percent }}%)"
           - "hostname: {{ ansible_hostname }} ({{ ansible_distribution }} {{ ansible_distribution_version }}, kernel {{ ansible_kernel }})"
           - "uptime: {{ (ansible_uptime_seconds / 86400) | round(1) }} days"
           - "memory: {{ ansible_memfree_mb }} MB free of {{ ansible_memtotal_mb }} MB"
-          - "root disk: {{ root_used_percent }}% used"
           - "reboot pending: {{ reboot_flag.stat.exists }}"
           - "upgradable packages: {{ apt_upgradable.stdout_lines | select('search', '/') | list | length }}"
-          - "failed units: {{ failed_units.stdout_lines | map('split') | map('first') | list | default([], true) }}"
-
-    - name: Fail when the root filesystem is nearly full
-      ansible.builtin.assert:
-        that: root_used_percent | float < disk_warn_percent
-        fail_msg: "root filesystem {{ root_used_percent }}% used (limit {{ disk_warn_percent }}%)"
-        quiet: true
+      failed_when: root_used_percent | int >= disk_warn_percent | int

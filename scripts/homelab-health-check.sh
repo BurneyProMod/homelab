@@ -29,7 +29,7 @@ HA_BACKUP_DIR="${HA_BACKUP_DIR:-/mnt/syn/backups/services/homeassistant}"
 HA_MAX_AGE_H="${HA_MAX_AGE_H:-36}"
 LOGDIR="$STATE/health"
 ANSIBLE="${HEALTH_ANSIBLE:-.venv/bin/ansible}"   # relative to iac/ansible; tests override
-mkdir -p "$LOGDIR"
+
 export ANSIBLE_NOCOLOR=1 HOMELAB_INVENTORY_LIVE=1
 # cron's PATH is /usr/bin:/bin; kubectl lives in /usr/local/bin on burndev,
 # so the k8s, inventory and validate checks failed with "kubectl not found"
@@ -37,15 +37,44 @@ export ANSIBLE_NOCOLOR=1 HOMELAB_INVENTORY_LIVE=1
 export PATH="$PATH:${HEALTH_EXTRA_PATH:-/usr/local/bin}"
 
 ALL=(stacks caddy k8s backup-runner backup-freshness ha-backup inventory validate)
-CHECKS=("${@:-${ALL[@]}}")
+if [ "${1:-}" = --status ]; then
+  [ -r "$PROM_FILE" ] || { echo "No nightly results at $PROM_FILE. Run on burndev."; exit 2; }
+  awk -F '[ "]+' -v expected="${#ALL[@]}" -v dir="$LOGDIR" -v now="$(date +%s)" '
+    /^homelab_check_exit_code/ {
+      checks++
+      if ($4 != 0) { issues++; print ($4 == 1 ? "FAILED" : "ERROR"), $2, dir "/" $2 ".log" }
+    }
+    /^homelab_containers_check_ok/ { hosts++; if (!$4) { issues++; print "UNREACHABLE", $2 } }
+    /^homelab_containers_unhealthy/ && $4 > 0 { issues++; print "UNHEALTHY", $2, $4, "containers" }
+    /^homelab_health_last_run_timestamp/ { stamp=$2 }
+    END {
+      if (!stamp || !hosts || checks != expected) { print "Incomplete nightly results"; exit 2 }
+      print "Last scan:", strftime("%F %T", stamp), "-", checks, "checks,", hosts, "Docker hosts"
+      if (now - stamp > 36*3600) { print "STALE: check the 05:30 cron job"; exit 2 }
+      if (issues) exit 1
+      print "No issues reported"
+    }' "$PROM_FILE"
+  exit $?
+fi
+
+CHECKS=("${ALL[@]}")
+if (( $# )); then
+  CHECKS=("$@")
+  for c in "$@"; do
+    if [[ " ${ALL[*]} " != *" $c "* || $c == *" "* ]]; then
+      echo "Choose from: ${ALL[*]}" >&2
+      exit 2
+    fi
+  done
+fi
+mkdir -p "$LOGDIR" || exit 2
 metrics=()
 
 check_stacks() {
   # A failed play means some hosts were not checked: error, not drift.
-  (cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml \
-      --check --diff -e stacks_serial=100%) > "$LOGDIR/stacks.out" 2>&1 || return 2
+  make -s stacks-check HOST= || return 2
   # Any "changed" in check mode means live differs from the repo.
-  ! grep -qE 'changed=[1-9]' "$LOGDIR/stacks.out"
+  ! grep -qE 'changed=[1-9]' "$LOGDIR/stacks.log"
 }
 check_caddy()            { bash scripts/check-caddy-drift.sh; }
 check_k8s()              { bash scripts/check-k8s-drift.sh; }
@@ -59,8 +88,8 @@ check_ha-backup() {
   echo "newest: $newest"
 }
 check_inventory() {
-  bash scripts/audit/collect.sh "$STATE/audit/raw" > "$LOGDIR/inventory.collect" 2>&1 \
-    || { echo "collect.sh failed, see $LOGDIR/inventory.collect"; return 2; }
+  bash scripts/audit/collect.sh "$STATE/audit/raw" || return 2
+  echo "Report: $STATE/audit/drift.md"
   python3 scripts/audit/compare.py "$STATE/audit/raw" > "$STATE/audit/drift.md"   # 0/1/2
 }
 
@@ -68,21 +97,32 @@ check_inventory() {
 # ask it; before, such a host silently dropped out of the metrics).
 unhealthy_containers() {
   (cd iac/ansible && timeout 600 "$ANSIBLE" stack_hosts -o -m ansible.builtin.shell \
-      -a 'docker ps -q --filter health=unhealthy | wc -l') 2>/dev/null \
+      -a 'ids=$(docker ps -q --filter health=unhealthy) || exit 1; echo "$ids" | wc -w') 2>/dev/null \
     | sed -nE -e 's/^([^ |]+) \| CHANGED.*\(stdout\) *([0-9]+).*/\1 \2/p' \
               -e 's/^([^ |]+) \| (UNREACHABLE|FAILED).*/\1 -/p'
 }
 
+result=0
 for c in "${CHECKS[@]}"; do
   start=$(date +%s)
   rc=0; "check_$c" > "$LOGDIR/$c.log" 2>&1 || rc=$?
   ok=$([ "$rc" -eq 0 ] && echo 1 || echo 0)
   dur=$(( $(date +%s) - start ))
   echo "$(date -Is) $c ok=$ok rc=$rc ${dur}s"
+  if (( rc )); then
+    echo "  See $LOGDIR/$c.log"
+    if [[ $c == inventory && $rc == 1 ]]; then echo "  Report: $STATE/audit/drift.md"; fi
+    if (( rc > result )); then result=$rc; fi
+  fi
   metrics+=("homelab_check_success{check=\"$c\"} $ok"
             "homelab_check_exit_code{check=\"$c\"} $rc"
             "homelab_check_duration_seconds{check=\"$c\"} $dur")
 done
+
+if [ "${CHECKS[*]}" != "${ALL[*]}" ] && [ "${PUBLISH:-0}" != 1 ]; then
+  echo "partial run (${CHECKS[*]}): metrics not published (PUBLISH=1 forces it)"
+  exit "$result"
+fi
 
 while read -r host n; do
   if [ "$n" = - ]; then
@@ -94,10 +134,6 @@ while read -r host n; do
   fi
 done < <(unhealthy_containers)
 
-if [ "${CHECKS[*]}" != "${ALL[*]}" ] && [ "${PUBLISH:-0}" != 1 ]; then
-  echo "partial run (${CHECKS[*]}): metrics not published (PUBLISH=1 forces it)"
-  exit 0
-fi
 
 {
   echo "# HELP homelab_check_success Nightly homelab check result (1 ok, 0 failed)."
