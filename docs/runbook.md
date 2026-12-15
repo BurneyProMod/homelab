@@ -19,7 +19,7 @@ make audit         # live state vs repo (read-only); report in audit/latest-drif
 ### Deploy or check Compose stacks
 
 ```bash
-make stacks-check                               # drift only, all hosts
+make stacks-check HOST=lxc-112                  # omit HOST to check every stack host
 make deploy-stacks HOST=lxc-112 STACK=vikunja   # apply one stack
 ```
 
@@ -57,6 +57,7 @@ the play fails and later stacks on that host are skipped.
 
 - rollback verified: the lock and copy are removed;
 - rollback NOT verified: they stay and every deploy of that stack is refused.
+  Recovery uses the saved files even if the next release has broken template secrets.
   Look at the stack, then `make stack-recover HOST=<h> STACK=<s>` restores the
   copy again, verifies it, and removes the lock. By hand: `cd <live dir> &&
   tar -xpf /var/tmp/compose-<s>.deploy/files.tar`, delete the paths listed in
@@ -253,6 +254,19 @@ ssh burndev sudo exportfs -v
 ssh burndev systemctl status nfs-server
 ssh burndev df -h /data/pool
 ```
+
+### Diagnose an app-data backup
+
+On burndev, run `make app-backup-check` for all planned targets or
+`make app-backup-check VMID=114` for one guest. This reads the NAS without
+starting a backup. To verify the files too, use
+`python3 scripts/check-app-data-freshness.py --all --verify`.
+
+- For a missing target, compare `python3 scripts/backup_plan.py run` with the inventory.
+- For a failed copy, read `/var/log/backup-app-data.log` on the runner (LXC 115).
+  Check the first warning for that target. A carried copy comes from an earlier point.
+- If the targets succeeded but the run failed, check the end of that log for
+  snapshot creation or pruning errors. The runner uses the NAS as UID 100000.
 
 ### Restore app data from a recovery point
 

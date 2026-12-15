@@ -29,94 +29,9 @@
 - name: "{{ stack }}: live directory facts"
   ansible.builtin.set_fact:
     _live_dir: "{{ _live_path | dirname }}"
-    _env_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.env"
-    _tmpl_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.tmpl.yml"
-    _secret_dir: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.files"
-    _raw_compose: "{{ lookup('ansible.builtin.file', _stack_src ~ '/compose.yaml') | from_yaml }}"
     # One directory per stack while a deploy runs: the lock (mkdir is atomic),
     # the in-progress marker and that run's rollback copy (tasks/restore.yml).
     _lock: "{{ compose_stack_rollback_dir }}/compose-{{ stack }}.deploy"
-
-- name: "{{ stack }}: project name"
-  ansible.builtin.set_fact:
-    # Compose's project name: `name:` in the file, else the live directory name.
-    _project: "{{ _raw_compose.name | default(_live_path | dirname | basename | lower, true) }}"
-
-- name: "{{ stack }}: restart declarations are well formed"
-  ansible.builtin.assert:
-    that: _decl_errors | length == 0
-    fail_msg: "{{ _stack_src }}/compose.yaml: {{ _decl_errors | join('; ') }}"
-    quiet: true
-  vars:
-    _decl_errors: "{{ _raw_compose | compose_declaration_errors }}"
-
-- name: "{{ stack }}: list repo files"
-  ansible.builtin.find:
-    paths: "{{ _stack_src }}"
-    recurse: true
-    hidden: true
-    excludes: [compose.yaml, live-path, .env.example, tmpl.yml.example]
-  delegate_to: localhost
-  become: false
-  register: _files
-
-# Secret files (e.g. a compose `secrets:` file): ~/.secrets/docker-<stack>.files/
-# mirrors paths in the stack directory. Installed mode 0600, never diffed.
-- name: "{{ stack }}: list secret files"
-  ansible.builtin.find:
-    paths: "{{ _secret_dir }}"
-    recurse: true
-    hidden: true
-  delegate_to: localhost
-  become: false
-  register: _secret_found
-  when: _secret_dir is directory
-
-- name: "{{ stack }}: file lists"
-  ansible.builtin.set_fact:
-    _plain: "{{ _files.files | rejectattr('path', 'match', '.*\\.j2$') | map(attribute='path') | map('relpath', _stack_src) | sort }}"
-    _tmpl: "{{ _files.files | selectattr('path', 'match', '.*\\.j2$') | map(attribute='path') | map('relpath', _stack_src) | sort }}"
-    _has_env: "{{ _env_file is file }}"
-    _secrets: "{{ (_secret_found.files | default([])) | map(attribute='path') | map('relpath', _secret_dir) | sort }}"
-
-- name: "{{ stack }}: directories and managed paths"
-  ansible.builtin.set_fact:
-    _dirs: "{{ (_plain + _tmpl + _secrets) | map('dirname') | reject('equalto', '') | unique | sort }}"
-    _managed: >-
-      {{ [_live_path | basename] + _plain + (_tmpl | map('regex_replace', '\.j2$', '') | list)
-         + (['.env'] if _has_env else []) + _secrets }}
-
-# Template secrets: a YAML mapping of name to string. Read with a lookup, so
-# Ansible never evaluates a value that happens to contain "{{ }}". Nothing
-# here may print file content, hence no_log.
-- name: "{{ stack }}: template secrets have been migrated to YAML"
-  ansible.builtin.assert:
-    that: _tmpl_file is file or (_tmpl_file | regex_replace('yml$', 'env')) is not file
-    fail_msg: >-
-      {{ _tmpl_file | regex_replace('yml$', 'env') }} is no longer read. Migrate it
-      first: docs/runbook.md, "Template secrets".
-    quiet: true
-
-- name: "{{ stack }}: load template secrets"
-  block:
-    - name: "{{ stack }}: read template secrets"
-      ansible.builtin.set_fact:
-        stack_secrets: "{{ (lookup('ansible.builtin.file', _tmpl_file) | from_yaml) if _tmpl_file is file else {} }}"
-      no_log: true
-    - name: "{{ stack }}: check template secrets"
-      ansible.builtin.set_fact:
-        _secrets_ok: "{{ stack_secrets is mapping and (stack_secrets.values() | reject('string') | list | length == 0) }}"
-      no_log: true
-  rescue:
-    - name: "{{ stack }}: template secrets are unreadable"
-      ansible.builtin.fail:
-        msg: "{{ _tmpl_file }} is not valid YAML (its content is not shown)"
-
-- name: "{{ stack }}: every template secret is a quoted string"
-  ansible.builtin.assert:
-    that: _secrets_ok | bool
-    fail_msg: "{{ _tmpl_file }} must be a mapping of NAME: \"value\" with every value quoted"
-    quiet: true
 
 - name: "{{ stack }}: recover from a deploy that could not roll back"
   when: compose_stack_recover | bool
@@ -144,6 +59,9 @@
   when: not compose_stack_recover | bool
   block:
     # ---- 1. candidate: built and validated outside the live directory ------
+    - name: "{{ stack }}: prepare the candidate"
+      ansible.builtin.include_tasks: prepare.yml
+
     - name: "{{ stack }}: stage directory"
       ansible.builtin.tempfile:
         state: directory
@@ -161,51 +79,22 @@
       check_mode: false
       changed_when: false
 
-    - name: "{{ stack }}: stage compose file"
+    - name: "{{ stack }}: stage files"
       ansible.builtin.copy:
-        src: "{{ _stack_src }}/compose.yaml"
-        dest: "{{ _stage.path }}/compose.yaml"
+        src: "{{ item.src }}"
+        dest: "{{ _stage.path }}/{{ item.dest }}"
         mode: "0600"
+      loop: "{{ _copies }}"
       check_mode: false
       changed_when: false
       diff: false
 
-    - name: "{{ stack }}: stage config files"
-      ansible.builtin.copy:
-        src: "{{ _stack_src }}/{{ item }}"
-        dest: "{{ _stage.path }}/{{ item }}"
-        mode: "0600"
-      loop: "{{ _plain }}"
-      check_mode: false
-      changed_when: false
-      diff: false
-
-    - name: "{{ stack }}: stage templated config files"
+    - name: "{{ stack }}: render templates"
       ansible.builtin.template:
-        src: "{{ _stack_src }}/{{ item }}"
-        dest: "{{ _stage.path }}/{{ item | regex_replace('\\.j2$', '') }}"
+        src: "{{ item.src }}"
+        dest: "{{ _stage.path }}/{{ item.dest }}"
         mode: "0600"
-      loop: "{{ _tmpl }}"
-      check_mode: false
-      changed_when: false
-      diff: false
-
-    - name: "{{ stack }}: stage .env"
-      ansible.builtin.copy:
-        src: "{{ _env_file }}"
-        dest: "{{ _stage.path }}/.env"
-        mode: "0600"
-      when: _has_env
-      check_mode: false
-      changed_when: false
-      diff: false
-
-    - name: "{{ stack }}: stage secret files"
-      ansible.builtin.copy:
-        src: "{{ _secret_dir }}/{{ item }}"
-        dest: "{{ _stage.path }}/{{ item }}"
-        mode: "0600"
-      loop: "{{ _secrets }}"
+      loop: "{{ _templates }}"
       check_mode: false
       changed_when: false
       diff: false
@@ -213,14 +102,14 @@
     - name: "{{ stack }}: validate the candidate with its own .env"
       ansible.builtin.command:
         argv: [docker, compose, -p, "{{ _project }}", --project-directory, "{{ _stage.path }}",
-               -f, "{{ _stage.path }}/compose.yaml", config, --quiet]
+               -f, "{{ _stage.path }}/{{ _live_path | basename }}", config, --quiet]
       changed_when: false
       check_mode: false
 
     - name: "{{ stack }}: read the candidate model"
       ansible.builtin.command:
         argv: [docker, compose, -p, "{{ _project }}", --project-directory, "{{ _stage.path }}",
-               -f, "{{ _stage.path }}/compose.yaml", config, --format, json]
+               -f, "{{ _stage.path }}/{{ _live_path | basename }}", config, --format, json]
       changed_when: false
       check_mode: false
       register: _cfg_raw
@@ -231,7 +120,7 @@
         _cfg: "{{ _cfg_raw.stdout | from_json }}"
       no_log: true
 
-        # ---- 2. state before the deploy (read only) ----------------------------
+    # ---- 2. state before the deploy (read only) ----------------------------
     - name: "{{ stack }}: stat live directory and compose file"
       ansible.builtin.stat:
         path: "{{ item }}"
@@ -329,50 +218,28 @@
             state: directory
           loop: "{{ [''] + _dirs }}"
 
-        - name: "{{ stack }}: compose file"
-          ansible.builtin.copy:  # noqa: risky-file-permissions
-            src: "{{ _stack_src }}/compose.yaml"
-            dest: "{{ _live_path }}"
-          register: _compose
+        - name: "{{ stack }}: install files"
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ _live_dir }}/{{ item.dest }}"
+            mode: "{{ '0600' if item.kind in ['env', 'secret'] else omit }}"
+          loop: "{{ _copies }}"
+          diff: "{{ ansible_diff_mode and item.kind not in ['env', 'secret'] }}"
+          register: _installed
 
-        - name: "{{ stack }}: config files"
-          ansible.builtin.copy:  # noqa: risky-file-permissions
-            src: "{{ _stack_src }}/{{ item }}"
-            dest: "{{ _live_dir }}/{{ item }}"
-          loop: "{{ _plain }}"
-          register: _config
-
-        - name: "{{ stack }}: templated config files (secrets from {{ _tmpl_file }})"
+        - name: "{{ stack }}: install templates"
           ansible.builtin.template:  # noqa: risky-file-permissions
-            src: "{{ _stack_src }}/{{ item }}"
-            dest: "{{ _live_dir }}/{{ item | regex_replace('\\.j2$', '') }}"
-          loop: "{{ _tmpl }}"
+            src: "{{ item.src }}"
+            dest: "{{ _live_dir }}/{{ item.dest }}"
+          loop: "{{ _templates }}"
           diff: false
           register: _templated
-
-        - name: "{{ stack }}: .env from {{ _env_file }}"
-          ansible.builtin.copy:
-            src: "{{ _env_file }}"
-            dest: "{{ _live_dir }}/.env"
-            mode: "0600"
-          when: _has_env
-          diff: false
-          register: _env
-
-        - name: "{{ stack }}: secret files from {{ _secret_dir }}"
-          ansible.builtin.copy:
-            src: "{{ _secret_dir }}/{{ item }}"
-            dest: "{{ _live_dir }}/{{ item }}"
-            mode: "0600"
-          loop: "{{ _secrets }}"
-          diff: false
-          register: _secret_copy
 
         # ---- 4. what to activate ------------------------------------------
         - name: "{{ stack }}: work out what changed"
           ansible.builtin.set_fact:
             _changed_files: "{{ _files_changed }}"
-            _changed_any: "{{ (_compose is changed) or (_env is changed) or (_files_changed | length > 0) }}"
+            _changed_any: "{{ _installed is changed or _templated is changed }}"
             # A service without a container before this deploy is created by
             # `up -d` from the new files (building a missing image): nothing
             # to restart or rebuild on top of that.
@@ -385,10 +252,9 @@
             _declared: "{{ _raw_compose | compose_restarts(_files_changed) }}"
             _existing: "{{ _ps_before.stdout | default('') | compose_services }}"
             _files_changed: >-
-              {{ (_config.results | selectattr('changed') | map(attribute='item') | list)
-                 + (_templated.results | selectattr('changed') | map(attribute='item')
-                    | map('regex_replace', '\.j2$', '') | list)
-                 + (_secret_copy.results | default([]) | selectattr('changed') | map(attribute='item') | list) }}
+              {{ (_installed.results + _templated.results) | selectattr('changed')
+                 | map(attribute='item') | rejectattr('kind', 'in', ['compose', 'env'])
+                 | map(attribute='dest') | list }}
 
         - name: "{{ stack }}: plan"
           vars:

@@ -63,6 +63,7 @@ check form first and read its diff.
 | `backup-app-data.sh --k3s-recover` (on the runner) | the k3s API | restores workloads a backup left scaled down/suspended | `k3s_maintenance.py ... pending` |
 | `make integration-test` | the repo | a throwaway privileged k3s container | — |
 | `make k8s-validate-live` | `iac/kubernetes`, the k3s API (discovery only) | nothing (`--dry-run=client`) | — |
+| `make app-backup-check [VMID=114]` | app-data status and latest snapshot manifest on the NAS | nothing | [Check failures](runbook.md#diagnose-an-app-data-backup) |
 | `make inventory-lint` | `inventory/hosts.yml`, `inventory/backup.yml` | nothing | — |
 | `make audit` | every host over SSH, the k3s API (read-only) | writes `audit/<date>/raw/`, `audit/latest-drift.md` (gitignored) | — |
 | `make status` | latest nightly metrics on burndev | nothing | 0 clean, 1 findings, 2 incomplete or stale (script exit codes) |

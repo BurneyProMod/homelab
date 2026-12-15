@@ -1,26 +1,10 @@
 ---
-# App-data backup runner settings that are not per-host.
-# Per-host backup fields (label, type, sources) live on each host/guest in
-# inventory/hosts.yml under `backup:`. scripts/backup_plan.py reads both files
-# directly for backup-app-data.sh, restore-app-data.sh and the runner deploy.
-# Read by scripts: pg_targets, backup.runner, backup.schedule (backup_plan.py)
-# and nas.mount_paths (check-app-data-freshness.py). network, the rest of nas,
-# k3s, backup.ssh_key and backup.runner_uid are records only: no script reads
-# them, so changing them changes nothing.
-
-network:
-  gateway: 192.168.1.1
-  dns: 192.168.1.1
-  caddy_vip: 192.168.1.10
-
+# Per-host sources live in hosts.yml. These settings cover the runner,
+# database dumps and the mount paths used to check backup freshness.
 nas:
-  host: synology
-  ip: 192.168.1.11
-  share: /volume1/homelab
   mount_paths:
     pve: /mnt/synology/homelab
     burndev: /mnt/syn
-  backup_root: backups/homelab
 
 # Postgres-dump targets. `label` must match a backup label in hosts.yml.
 #   container: the Postgres container on that guest (exact name, no guessing)
@@ -35,13 +19,6 @@ pg_targets:
   - { label: paperless, container: paperless-db-1, user: paperless, scope: database, database: paperless }
   - { label: authentik, container: authentik-postgresql-1, user: authentik, scope: database, database: authentik }
 
-k3s:
-  server: k3s-exu                  # initial control-plane
-  kubeconfig: /etc/rancher/k3s/k3s.yaml
-  storage_class: local-path
-
 backup:
-  runner: operations              # LXC 115 runs the app-data backup
-  ssh_key: ~/.ssh/id_ed25519_backup
-  runner_uid: 100000              # unprivileged LXC root on the NAS NFS mount
-  schedule: "0 4 * * *"           # LXC 115 root crontab
+  runner: operations
+  schedule: "0 4 * * *"  # LXC 115 root crontab

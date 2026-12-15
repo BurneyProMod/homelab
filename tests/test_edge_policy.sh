@@ -310,7 +310,16 @@ test_template_secret_stacks_have_examples() {
     envex "$REPO_DIR/iac/docker/$s"
     assert_eq "$(cat "$SANDBOX/p.log")" "" "$s:"
   done
-  assert_file_contains "$REPO_DIR/iac/ansible/roles/compose_stack/tasks/stack.yml" "tmpl.yml.example]"
+  PYTHONPATH="$REPO_DIR/iac/ansible/roles/compose_stack/filter_plugins" python3 - "$REPO_DIR/iac/docker" <<'PYTEST'
+from pathlib import Path
+import sys
+from compose_changes import compose_files
+
+for example in Path(sys.argv[1]).glob("*/*/tmpl.yml.example"):
+    files = compose_files(example.parent)
+    assert any(f["kind"] == "template" for f in files), example
+    assert not any(f["dest"] in {"tmpl.yml.example", ".env.example", "live-path"} for f in files), example
+PYTEST
 }
 
 test_config_file_credentials() {

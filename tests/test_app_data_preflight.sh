@@ -88,3 +88,17 @@ PY
   assert_eq "$RC" 1 "$(cat "$SANDBOX/pout.log")"
   assert_file_contains "$SANDBOX/pout.log" "MISSING     900 app1           guest:app1"
 }
+
+test_all_includes_database_and_k3s_targets_and_reports_run_failure() {
+  backup_once
+  preflight --all
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/pout.log")"
+  assert_file_contains "$SANDBOX/pout.log" "postgres:dbhost"
+  assert_file_contains "$SANDBOX/pout.log" "k3s:k3s-b"
+  touch "$SANDBOX/fail-pg"
+  run_backup
+  preflight --all
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/pout.log" "latest run failed"
+  assert_file_contains "$SANDBOX/pout.log" "dump failed for dbhost"
+}
