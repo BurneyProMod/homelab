@@ -77,7 +77,7 @@ runner_tree() { # a runner whose release and crontab equal HEAD
 test_runner_reports_changed_missing_and_writable_files() {
   runner_tree; export JOBS_OWNER; JOBS_OWNER="$(id -un)"
   runner_drift
-  assert_file_contains "$SANDBOX/d.log" "files on LXC 115 match HEAD"
+  assert_file_contains "$SANDBOX/d.log" "OK: the release on LXC 115 matches HEAD"
   assert_file_contains "$SANDBOX/d.log" "OK: release owned by root"
   local cur="$SANDBOX/lxc/115/opt/homelab/current"
   echo "# edited live" >> "$cur/scripts/backup-app-data.sh"
@@ -86,9 +86,37 @@ test_runner_reports_changed_missing_and_writable_files() {
   runner_drift
   assert_eq "$RC" 1
   assert_file_contains "$SANDBOX/d.log" "DRIFT: scripts/backup-app-data.sh differs on LXC 115"
-  assert_file_contains "$SANDBOX/d.log" "DRIFT: scripts/restore_checks.py missing or unreadable on LXC 115"
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: scripts/restore_checks.py missing on LXC 115"
   assert_file_contains "$SANDBOX/d.log" "writable by others"
   assert_file_contains "$SANDBOX/d.log" "scripts/lib-paths.sh"
+}
+
+test_runner_reports_extra_files_and_symlinks_in_place_of_files() {
+  runner_tree; export JOBS_OWNER; JOBS_OWNER="$(id -un)"
+  local cur="$SANDBOX/lxc/115/opt/homelab/current"
+  runner_drift   # a check leaves nothing behind in the release
+  runner_drift
+  assert_file_contains "$SANDBOX/d.log" "OK: the release on LXC 115 matches HEAD"
+  echo "x" > "$cur/scripts/extra.sh"
+  cp "$cur/scripts/lib-paths.sh" "$SANDBOX/same"
+  ln -sfn "$SANDBOX/same" "$cur/scripts/lib-paths.sh"
+  chmod go-w "$cur/scripts/extra.sh"
+  runner_drift
+  assert_eq "$RC" 1 "$(cat "$SANDBOX/d.log")"
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: scripts/extra.sh on LXC 115 is not part of HEAD"
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: scripts/lib-paths.sh is a different kind of file"
+}
+
+test_runner_file_that_cannot_be_read_is_2() {
+  runner_tree; export JOBS_OWNER; JOBS_OWNER="$(id -un)"
+  local shim="$SANDBOX/shim" real; real="$(command -v sha256sum)"
+  mkdir -p "$shim"
+  printf '#!/bin/sh\ncase "$PWD $*" in */lxc/*lib-paths.sh) exit 1 ;; esac\nexec %s "$@"\n' "$real" > "$shim/sha256sum"
+  chmod +x "$shim/sha256sum"
+  RC=0; PATH="$shim:$PATH" bash "$REPO_DIR/scripts/check-backup-runner-drift.sh" > "$SANDBOX/d.log" 2>&1 || RC=$?
+  assert_eq "$RC" 2 "$(cat "$SANDBOX/d.log")"
+  assert_file_contains "$SANDBOX/d.log" "ERROR: cannot read scripts/lib-paths.sh"
+  assert_file_lacks "$SANDBOX/d.log" "DRIFT: scripts/lib-paths.sh"
 }
 
 test_audit_compare_crash_is_2_not_drift() {
