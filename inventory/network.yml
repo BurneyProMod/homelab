@@ -356,7 +356,7 @@ public_hosts:
     upstream: "192.168.1.60:8200"
     edge_auth: []
     app_auth: [native]
-    note: "token/OIDC login; sealed after every nightly app-data backup since 2026-10-23"
+    note: "token/OIDC login; sealed after every restart (manual unseal)"
     verified: "2026-12-13"
 
   - host: sonarr.burney.network
