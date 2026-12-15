@@ -10,7 +10,7 @@ Operating context for coding agents working in this repository.
 - Root jobs on burndev run from `/opt/homelab/current`, a root-owned release
   installed by `scripts/deploy-burndev-jobs.sh --apply`, never from the checkout.
 - Secrets are never committed: `secrets/homelab.env`, `~/.secrets/docker-*.env`,
-  `~/.secrets/docker-*.tmpl.env`, `iac/kubernetes/secrets.yaml`.
+  `~/.secrets/docker-*.tmpl.yml`, `iac/kubernetes/secrets.yaml`.
 
 ## Sources of truth
 

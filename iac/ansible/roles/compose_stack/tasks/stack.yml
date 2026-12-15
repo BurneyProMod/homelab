@@ -30,7 +30,7 @@
   ansible.builtin.set_fact:
     _live_dir: "{{ _live_path | dirname }}"
     _env_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.env"
-    _tmpl_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.tmpl.env"
+    _tmpl_file: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.tmpl.yml"
     _secret_dir: "{{ compose_stack_secrets_dir }}/docker-{{ stack }}.files"
     _raw_compose: "{{ lookup('ansible.builtin.file', _stack_src ~ '/compose.yaml') | from_yaml }}"
     # One directory per stack while a deploy runs: the lock (mkdir is atomic),
@@ -55,7 +55,7 @@
     paths: "{{ _stack_src }}"
     recurse: true
     hidden: true
-    excludes: [compose.yaml, live-path, .env.example, tmpl.env.example]
+    excludes: [compose.yaml, live-path, .env.example, tmpl.yml.example]
   delegate_to: localhost
   become: false
   register: _files
@@ -86,12 +86,37 @@
       {{ [_live_path | basename] + _plain + (_tmpl | map('regex_replace', '\.j2$', '') | list)
          + (['.env'] if _has_env else []) + _secrets }}
 
-# Compose .env rules (filter_plugins/dotenv.py): quotes, `export`, inline
-# comments; interpolation is refused rather than guessed.
+# Template secrets: a YAML mapping of name to string. Read with a lookup, so
+# Ansible never evaluates a value that happens to contain "{{ }}". Nothing
+# here may print file content, hence no_log.
+- name: "{{ stack }}: template secrets have been migrated to YAML"
+  ansible.builtin.assert:
+    that: _tmpl_file is file or (_tmpl_file | regex_replace('yml$', 'env')) is not file
+    fail_msg: >-
+      {{ _tmpl_file | regex_replace('yml$', 'env') }} is no longer read. Migrate it
+      first: docs/runbook.md, "Template secrets".
+    quiet: true
+
 - name: "{{ stack }}: load template secrets"
-  ansible.builtin.set_fact:
-    stack_secrets: "{{ (lookup('ansible.builtin.file', _tmpl_file, errors='ignore') or '') | dotenv }}"
-  no_log: true
+  block:
+    - name: "{{ stack }}: read template secrets"
+      ansible.builtin.set_fact:
+        stack_secrets: "{{ (lookup('ansible.builtin.file', _tmpl_file) | from_yaml) if _tmpl_file is file else {} }}"
+      no_log: true
+    - name: "{{ stack }}: check template secrets"
+      ansible.builtin.set_fact:
+        _secrets_ok: "{{ stack_secrets is mapping and (stack_secrets.values() | reject('string') | list | length == 0) }}"
+      no_log: true
+  rescue:
+    - name: "{{ stack }}: template secrets are unreadable"
+      ansible.builtin.fail:
+        msg: "{{ _tmpl_file }} is not valid YAML (its content is not shown)"
+
+- name: "{{ stack }}: every template secret is a quoted string"
+  ansible.builtin.assert:
+    that: _secrets_ok | bool
+    fail_msg: "{{ _tmpl_file }} must be a mapping of NAME: \"value\" with every value quoted"
+    quiet: true
 
 - name: "{{ stack }}: recover from a deploy that could not roll back"
   when: compose_stack_recover | bool

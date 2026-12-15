@@ -55,6 +55,6 @@ Tools, exit codes, side effects, ownership and rollback: [docs/operator-referenc
 
 Never committed. Stack `.env` files live in `~/.secrets/docker-<stack>.env` on
 burndev. Values for templated config files (`*.j2`) live in
-`~/.secrets/docker-<stack>.tmpl.env`. Runner and cluster secrets stay in
+`~/.secrets/docker-<stack>.tmpl.yml`. Runner and cluster secrets stay in
 `secrets/homelab.env`. Each stack lists its keys (names only) in `.env.example`
-or, for template values, `tmpl.env.example`; `make validate` checks both.
+or, for template values, `tmpl.yml.example`; `make validate` checks both.

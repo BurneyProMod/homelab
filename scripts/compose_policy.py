@@ -1,6 +1,6 @@
 """Compose rules used by scripts/check-policy.py.
 
-env_example_violations(stack_dir): .env.example / tmpl.env.example list every
+env_example_violations(stack_dir): .env.example / tmpl.yml.example list every
 variable the stack needs, with no credential values.
 
 unguarded_binds(doc, prefixes): binds whose host source is under one of the
@@ -68,7 +68,7 @@ _CONFIG_SKIP = re.compile(r"\{\{|\$\{|^/|^[a-z]+://|^(true|false|null|none|alway
 
 def config_file_credentials(stack_dir: Path) -> list[str]:
     """Credentials written into a stack's config files (the compose file has
-    its own check). A secret belongs in the stack's .env or tmpl.env, reached
+    its own check). A secret belongs in the stack's .env or tmpl.yml, reached
     through ${VAR} or a .j2 template's stack_secrets; a literal one is
     published with the repo (an SNMP password was, until 2026-12-14)."""
     out = []
@@ -83,7 +83,7 @@ def config_file_credentials(stack_dir: Path) -> list[str]:
             m = _CONFIG_CRED.match(line)
             if m and not _CONFIG_SKIP.search(m.group(2)) and not _CONFIG_SKIP.search(m.group(1)):
                 out.append(f"{f.relative_to(stack_dir)}:{n}: {m.group(1)} is a literal "
-                           "(put it in tmpl.env and template the file, or ${VAR})")
+                           "(put it in tmpl.yml and template the file, or ${VAR})")
     return out
 
 
@@ -170,7 +170,7 @@ def env_example_violations(stack_dir: Path) -> list[str]:
     """A stack documents every secret variable it needs, without values.
 
     .env.example lists each ${VAR} the compose file interpolates (and exists
-    whenever it reads env_file .env); tmpl.env.example lists each
+    whenever it reads env_file .env); tmpl.yml.example lists each
     stack_secrets.X its *.j2 templates use. A credential-named key in either
     example is empty or an obvious placeholder.
     """
@@ -184,7 +184,7 @@ def env_example_violations(stack_dir: Path) -> list[str]:
     tmpl_vars = set()
     for j2 in stack_dir.rglob("*.j2"):
         tmpl_vars |= {a or b for a, b in _TMPL_VAR.findall(j2.read_text())}
-    need["tmpl.env.example"] = tmpl_vars
+    need["tmpl.yml.example"] = tmpl_vars
     out = []
     for name, keys in need.items():
         f = stack_dir / name
@@ -193,7 +193,11 @@ def env_example_violations(stack_dir: Path) -> list[str]:
             if required:
                 out.append(f"{name} missing (needs {', '.join(sorted(keys)) or 'the env_file .env names'})")
             continue
-        have = _env_keys(f.read_text())
+        text = f.read_text()
+        if name.endswith(".yml.example"):
+            have = {str(k): "" if v is None else str(v) for k, v in (yaml.safe_load(text) or {}).items()}
+        else:
+            have = _env_keys(text)
         missing = sorted(keys - set(have))
         if missing:
             out.append(f"{name} lacks {', '.join(missing)}")
