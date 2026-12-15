@@ -75,7 +75,6 @@ runner_tree() { # a runner whose release and crontab equal HEAD
 }
 
 test_runner_reports_changed_missing_and_writable_files() {
-  git -C "$REPO_DIR" rev-parse HEAD >/dev/null 2>&1 || return 0
   runner_tree; export JOBS_OWNER; JOBS_OWNER="$(id -un)"
   runner_drift
   assert_file_contains "$SANDBOX/d.log" "files on LXC 115 match HEAD"

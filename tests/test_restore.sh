@@ -241,3 +241,13 @@ test_drill_applies_the_same_checks_as_verify() {
   assert_eq "$RC" 1
   assert_file_contains "$SANDBOX/rout.log" "native/app1/srv_app1 has no .owners manifest"
 }
+
+test_postgres_drill_copies_only_the_newest_dump() {
+  backup_once
+  local d; d="$(SNAPS)/$(point)/postgres/dbhost"
+  cp "$(find "$d" -name 'cluster_*.sql')" "$d/cluster_20000101-000000.sql"
+  drill --target postgres:dbhost
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/rout.log")"
+  assert_file_contains "$FAKE_LOG" "--include=/cluster_"
+  assert_file_lacks "$FAKE_LOG" "--include=/cluster_2000"
+}

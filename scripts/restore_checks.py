@@ -156,12 +156,19 @@ def record(status_path, ok, fields):
 
 
 def restore_copy(name, src, work):
-    """Copy one target into scratch space; a list of problems, empty when done."""
-    need = sum(os.lstat(os.path.join(r, f)).st_size for r, _, fs in os.walk(src) for f in fs)
+    """Copy one target into scratch space; a list of problems, empty when done.
+    Of a Postgres target only the newest dump is copied: it is what is checked."""
+    only = []
+    files = [os.path.join(r, f) for r, _, fs in os.walk(src) for f in fs]
+    if name.startswith("postgres:"):
+        dumps = sorted(f for f in os.listdir(src) if f.endswith(".sql") and not f.startswith("all_"))
+        files = [os.path.join(src, f) for f in dumps[-1:]]
+        only = [f"--include=/{f}" for f in dumps[-1:]] + ["--exclude=*"]
+    need = sum(os.lstat(f).st_size for f in files)
     free = shutil.disk_usage(work).free
     if need * 1.1 + 64 * 2**20 > free:
         return [f"{name}: needs {need // 2**20} MiB, only {free // 2**20} MiB free under {work}"]
-    r = subprocess.run(["rsync", "-aHAX", "--exclude=/.last-success", src + "/", work + "/"],
+    r = subprocess.run(["rsync", "-aHAX", "--exclude=/.last-success", *only, src + "/", work + "/"],
                        capture_output=True, text=True)
     return [f"{name}: copy failed: {r.stderr.strip()[:200]}"] if r.returncode else []
 
