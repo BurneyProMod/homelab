@@ -553,9 +553,8 @@ service_groups:
       - flaresolverr
     notes: >
       Migrated from Proxmox LXCs to burndev Docker as of 2026-10.
-      Servarr compose is Git-managed under docker/servarr/; deploy with
-      scripts/deploy-servarr.sh and check drift with
-      scripts/check-servarr-drift.sh.
+      Deploy with make deploy-stacks HOST=burndev STACK=servarr; drift shows
+      in make stacks-check.
 
   - name: docker_apps
     members:

@@ -10,4 +10,3 @@ Desired state, deployed from this repository.
 | `hosts/` | Host files not owned by a stack (burndev systemd units) | by hand, as documented in each file |
 | `backup/` | Cron files for burndev | `crontab` / `/etc/cron.d` |
 | `homeassistant/` | Automation template (not installed) | by hand in HA |
-| `terraform/` | Placeholder: Proxmox guests are not code-managed yet | — |

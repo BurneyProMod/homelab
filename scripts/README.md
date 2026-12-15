@@ -9,7 +9,7 @@ not check; see [docs/operator-reference.md](../docs/operator-reference.md).
 | `homelab-health-check.sh` | Nightly: all drift/freshness checks → Prometheus metrics |
 | `audit/collect.sh`, `audit/probe-*.sh`, `audit/compare.py` | Read-only live collection and drift report (`make audit`) |
 | `check-policy.py` | Stack, edge, monitoring, k3s and backup policy (`make policy`); rules in `compose_policy.py`, `edge_policy.py`, `k8s_policy.py`, `monitoring_policy.py` |
-| `backup_plan.py` | The backup plan from `inventory/` as tab-separated lines for the backup, restore and runner scripts (`make backup-plan-check`) |
+| `backup_plan.py` | The backup plan from `inventory/` as tab-separated lines for the backup, restore and runner scripts (`make inventory-lint`) |
 | `validate-inventory.py`, `check-ansible-inventory.py` | Inventory parse + semantic rules (`inventory_policy.py`) and Ansible inventory checks |
 | `list-shell-scripts.sh` | Every shell script in the repo, for `make lint` |
 | `health_policy.py` | Which failed systemd units `make audit` reports |
@@ -23,6 +23,5 @@ not check; see [docs/operator-reference.md](../docs/operator-reference.md).
 | `check-backup-freshness.py` | vzdump freshness (`make backup-check`) |
 | `deploy-caddy.sh`, `check-caddy-drift.sh` | Edge Caddy pair |
 | `deploy-k8s.sh`, `check-k8s-drift.sh` | k3s manifests |
-| `deploy-servarr.sh`, `check-servarr-drift.sh` | Legacy wrappers; `make deploy-stacks HOST=burndev STACK=servarr` does the same |
 | `sync-synology.sh` | Mirror the repo to the NAS |
 | `lib-*.sh`, `lib/*.sh` | Shared helpers: `lib/caddy-pair.sh` (pair facts from the inventory), `lib/caddy-node.sh`, `lib/cronlog.sh` |

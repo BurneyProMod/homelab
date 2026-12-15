@@ -18,5 +18,5 @@ Files are YAML and are validated by `make inventory-lint`.
 ## Verification status
 
 - `verified: <date>` — last confirmed against live state (latest full audit:
-  2026-12-12, `docs/audit-2026-12-12.md`; re-check any time with `make audit`).
+  2026-12-12; re-check any time with `make audit`).
 - `assumed` — inferred from names/docs, not checked.

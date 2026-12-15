@@ -19,7 +19,7 @@ Every change starts in `inventory/hosts.yml` and ends with `make validate`.
      `~/.secrets/docker-<stack>.tmpl.env`.
 5. Add the stack to the host's `stacks:` list in `inventory/hosts.yml`.
 6. If the stack holds data, add its directory to the host's
-   `backup: {sources: [...]}` (`make backup-plan-check` shows it is accepted).
+   `backup: {sources: [...]}` (`make inventory-lint` shows it is accepted).
 7. `make validate`, then `make deploy-stacks HOST=<inventory host> STACK=<stack>`.
    The inventory host is `lxc-<vmid>`, `vm-<vmid>` or the physical host id.
 8. If backup fields changed: `bash scripts/deploy-backup-runner.sh`.

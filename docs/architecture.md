@@ -9,7 +9,7 @@ stack (Jellyfin, *arr apps, qBittorrent) as Docker containers. A two-node Caddy
 pair behind a keepalived VIP fronts all public sites, with Authentik + LLDAP for
 SSO. Monitoring runs on a Raspberry Pi (`kwsdisplay`).
 
-Last verified: 2026-12-12 (docs/audit-2026-12-12.md).
+Last verified against live state: 2026-12-12 (`make audit` re-checks).
 
 ## Network flow
 
@@ -70,8 +70,10 @@ compares them with `inventory/hosts.yml` instead.
 6. **k3s storage.** Trilium and the other apps use node-pinned `local-path` PVs.
 7. CTs 102 and 104 use DHCP addresses with no reservation recorded.
 
-Earlier issue lists and the phase-by-phase log (Phases 3A–4) are in git
-history and `docs/history/`.
+8. **Healthchecks.** autoheal restarts only unhealthy containers, so one
+   without a healthcheck is not restarted when it hangs.
+
+Earlier audit reports and issue lists are in git history.
 
 ## Design decisions to make
 
