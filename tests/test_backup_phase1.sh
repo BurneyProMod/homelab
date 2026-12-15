@@ -168,3 +168,59 @@ test_failed_target_keeps_its_previous_last_success() {
   assert_eq "$(json 'd["targets"]["guest:app1"]["result"]')" ok
   assert_eq "$(json 'd["success"]')" 0
 }
+
+# ── pause instead of stop (backup.pause; OpenBao reseals on restart) ──
+pause_app2() {
+  use_fixture
+  sed -i 's|sources: "/srv/app2" }|sources: "/srv/app2", bpause: "/srv/app2" }|' "$HOSTS_YAML"
+  grep -q 'bpause: "/srv/app2"' "$HOSTS_YAML" || fail "fixture edit did not apply"
+}
+
+test_paused_source_is_frozen_not_stopped() {
+  k3s_state "${ORIG[@]}"
+  pause_app2
+  run_backup
+  assert_eq "$RC" 0 "exit code ($(tail -3 "$SANDBOX/out.log"))"
+  assert_file_contains "$FAKE_LOG" "/srv/app2/compose.yaml' pause"
+  assert_file_contains "$FAKE_LOG" "/srv/app2/compose.yaml' unpause web worker"
+  assert_eq "$(count_calls "/srv/app2/compose.yaml' stop")" 0 "stops"
+  assert_eq "$(count_calls "/srv/app2/compose.yaml' start")" 0 "starts"
+  assert_eq "$(count_rsync '/srv/app2/')" 1 "app2 copies"
+  # pause happens before the copy, unpause after it
+  local p c u
+  p=$(grep -n "app2/compose.yaml' pause" "$FAKE_LOG" | cut -d: -f1)
+  c=$(grep -n "^rsync .*/srv/app2/" "$FAKE_LOG" | head -1 | cut -d: -f1)
+  u=$(grep -n "app2/compose.yaml' unpause" "$FAKE_LOG" | cut -d: -f1)
+  [ "$p" -lt "$c" ] && [ "$c" -lt "$u" ] || fail "order pause=$p copy=$c unpause=$u"
+}
+
+test_failed_pause_skips_copy_and_unpauses() {
+  k3s_state "${ORIG[@]}"
+  pause_app2
+  touch "$SANDBOX/fail-pause"
+  run_backup
+  assert_eq "$RC" 1 "exit code"
+  assert_eq "$(count_rsync '/srv/app2/')" 0 "app2 copies"
+  assert_file_contains "$FAKE_LOG" "/srv/app2/compose.yaml' unpause web worker"
+  assert_eq "$(count_calls "/srv/app2/compose.yaml' start")" 0 "starts"
+}
+
+test_unpause_failure_is_reported() {
+  k3s_state "${ORIG[@]}"
+  pause_app2
+  touch "$SANDBOX/fail-unpause"
+  run_backup
+  assert_file_contains "$SANDBOX/out.log" "UNPAUSE FAILED for /srv/app2/compose.yaml"
+}
+
+test_render_rejects_pause_outside_sources() {
+  local d="$SANDBOX/repo"
+  mkdir -p "$d/inventory" "$d/scripts" "$d/config"
+  cp "$REPO_DIR/scripts/render-backup-config.py" "$d/scripts/"
+  cp "$REPO_DIR/inventory/backup.yml" "$d/inventory/"
+  sed 's|pause: \[/home/npburney/docker/openbao\]|pause: [/home/npburney/docker/vault]|' \
+    "$REPO_DIR/inventory/hosts.yml" > "$d/inventory/hosts.yml"
+  RC=0; python3 "$d/scripts/render-backup-config.py" --check > "$SANDBOX/r.log" 2>&1 || RC=$?
+  assert_eq "$RC" 1 "render exit"
+  assert_file_contains "$SANDBOX/r.log" "backup.pause must list docker sources of the same guest"
+}

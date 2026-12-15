@@ -59,6 +59,10 @@ case "$cmd" in
     [ -e "$S/fail-stop" ] && exit 1 ;;
   *"docker compose -f "*" start"*)
     [ -e "$S/fail-start" ] && exit 1 ;;
+  *"docker compose -f "*" pause"*)
+    [ -e "$S/fail-pause" ] && exit 1 ;;
+  *"docker compose -f "*" unpause"*)
+    [ -e "$S/fail-unpause" ] && exit 1 ;;
   *"docker exec "*" pg_dump"*)
     [ -e "$S/fail-pg" ] && { echo "pg_dump: error: connection failed" >&2; exit 1; }
     echo "-- PostgreSQL database cluster dump"

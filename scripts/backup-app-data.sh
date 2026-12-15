@@ -21,7 +21,9 @@ set -euo pipefail
 #
 # Docker guests not backed by a postgres dump are stopped (docker compose stop)
 # before their data is copied and started afterwards, so SQLite / file-backed
-# apps get a consistent snapshot. k3s PVCs are copied with workloads scaled to 0.
+# apps get a consistent snapshot. Sources listed in the guest's backup.pause
+# are frozen instead (docker compose pause/unpause): the process keeps its
+# memory, so OpenBao stays unsealed, and nothing writes during the copy. k3s PVCs are copied with workloads scaled to 0.
 #
 # Usage: bash scripts/backup-app-data.sh [--dry-run]
 #
@@ -101,16 +103,20 @@ mark_done() {
 
 # ── Exit handling ────────────────────────────────────────────────────────────
 # Anything stopped for a consistent copy is restarted if the run dies.
-# PENDING_STARTS entries: target|jump|compose-file|services(space separated)
+# PENDING_STARTS entries: target|jump|compose-file|services(space separated)|how
+#   how: stop (resume with start) or pause (resume with unpause)
 PENDING_STARTS=()
 K3S_SCALED=false
+resume_verb() { [ "$1" = pause ] && echo unpause || echo start; }
+ing() { case "$1" in stop) echo stopping ;; *e) echo "${1%e}ing" ;; *) echo "${1}ing" ;; esac; }
+
 on_exit() {
-  local e target jump cf services
+  local e target jump cf services how
   for e in "${PENDING_STARTS[@]}"; do
-    IFS='|' read -r target jump cf services <<< "$e"
-    log "  run ended with $cf stopped on $target; starting: $services"
-    ssh_run "$target" "$jump" "docker compose -f '$cf' start $services" >>"$LOG_FILE" 2>&1 \
-      || log "  WARN: START FAILED for $cf on $target - manual intervention required"
+    IFS='|' read -r target jump cf services how <<< "$e"
+    log "  run ended with $cf held ($how) on $target; resuming: $services"
+    ssh_run "$target" "$jump" "docker compose -f '$cf' $(resume_verb "$how") $services" >>"$LOG_FILE" 2>&1 \
+      || log "  WARN: RESUME FAILED for $cf on $target - manual intervention required"
   done
   PENDING_STARTS=()
   if $K3S_SCALED && declare -F k3s_restore >/dev/null; then
@@ -158,13 +164,13 @@ read_cfg STANDALONE_LINES cfg_standalone_backup
 read_cfg ALL_GUEST_LINES cfg_guests_strict
 read_cfg EXPECTED_LINES cfg_backup_targets
 
-# GUESTS entries: label|target|jump|type|source-dirs(space sep)
+# GUESTS entries: label|target|jump|type|pause(comma sep or -)|source-dirs(space sep)
 # type: docker = compose project dirs + named volumes; native = data dirs only
 # jump: "-" or "root@192.168.1.40" (caddy LXC 101 bridges to the 10.30.0.0/24 media VLAN)
 GUESTS=()
-while read -r blabel ip btype bjump sources; do
+while read -r blabel ip btype bjump bpause sources; do
   [ -n "$blabel" ] && [ -n "$ip" ] || continue
-  GUESTS+=("$blabel|root@$ip|$bjump|$btype|$sources")
+  GUESTS+=("$blabel|root@$ip|$bjump|$btype|$bpause|$sources")
 done <<< "$GUEST_LINES"
 
 # PG_TARGETS entries: label|target|container|user|scope|database
@@ -268,13 +274,13 @@ pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
 # an inconsistent copy would replace the last consistent one.
 
 for entry in "${GUESTS[@]}"; do
-  IFS='|' read -r label target jump type sources <<< "$entry"
+  IFS='|' read -r label target jump type pause sources <<< "$entry"
   base="$BACKUP_ROOT/$type/$label"
   begin_target "guest:$label" "$target:$sources" "$type/$label"
   set_artifact "$base"
   log "== $label ($target) =="
   quiesced=true
-  stopped=()   # target|jump|compose-file|services
+  stopped=()   # target|jump|compose-file|services|how
   if [ "$type" = "docker" ] && ! pg_label "$label" && ! $DRY_RUN; then
     for src in $sources; do
       if ! cf="$(remote_compose_file "$target" "$jump" "$src")"; then
@@ -290,11 +296,13 @@ for entry in "${GUESTS[@]}"; do
         log "  nothing running in $src"
         continue
       fi
-      e="$target|$jump|$cf|$running"
+      how=stop
+      case ",$pause," in *",$src,"*) how=pause ;; esac
+      e="$target|$jump|$cf|$running|$how"
       stopped+=("$e"); PENDING_STARTS+=("$e")
-      log "  stopping $src ($running) for consistent snapshot"
-      if ! ssh_run "$target" "$jump" "docker compose -f '$cf' stop" >>"$LOG_FILE" 2>&1; then
-        warn "stop failed for $src"
+      log "  $(ing "$how") $src ($running) for consistent snapshot"
+      if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $how" >>"$LOG_FILE" 2>&1; then
+        warn "$how failed for $src"
         quiesced=false; break
       fi
     done
@@ -326,10 +334,11 @@ for entry in "${GUESTS[@]}"; do
     fi
   fi
   for e in "${stopped[@]}"; do
-    IFS='|' read -r _t _j cf services <<< "$e"
-    log "  starting $cf ($services)"
-    if ! ssh_run "$target" "$jump" "docker compose -f '$cf' start $services" >>"$LOG_FILE" 2>&1; then
-      warn "START FAILED for $cf - manual intervention required"
+    IFS='|' read -r _t _j cf services how <<< "$e"
+    verb="$(resume_verb "$how")"
+    log "  $(ing "$verb") $cf ($services)"
+    if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $verb $services" >>"$LOG_FILE" 2>&1; then
+      warn "${verb^^} FAILED for $cf - manual intervention required"
     fi
   done
   PENDING_STARTS=()
