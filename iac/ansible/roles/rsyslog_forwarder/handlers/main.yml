@@ -1,8 +1,8 @@
 ---
-# A restart, not a reload: rsyslog does not re-read its configuration on HUP.
-# With saveOnShutdown the queues are written to the spool and reloaded.
+# Runs only if the whole play succeeded for the host, so a rejected configuration is
+# never restarted onto. A restart, not a reload: rsyslog does not re-read its
+# configuration on HUP. saveOnShutdown keeps the queues across it.
 - name: Restart rsyslog
   ansible.builtin.systemd_service:
     name: rsyslog
     state: restarted
-  when: rsyslog_forwarder_manage_service | bool

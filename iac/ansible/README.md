@@ -159,82 +159,53 @@ stays cordoned and the preflight refuses to start until it is uncordoned
 
 ## Central syslog
 
-CT 115 (`operations`) receives syslog on UDP/TCP 514 and files it on the Synology
-under `/volume1/homelab/logs/` (`/mnt/synology/homelab/logs` in the guest). The folder
-is chosen by what you search for when something fails:
+CT 115 (`operations`) receives syslog on UDP/TCP 514 and files it on the Synology under
+`/volume1/homelab/logs/` (`/mnt/synology/homelab/logs` in the guest). Look where you would
+search when something fails:
 
 | You ask | Look in |
 | --- | --- |
-| Why is a host misbehaving? | `hosts/<host>/<program>.log` (kernel, sshd, systemd, cron, sudo, ansible) |
-| Why is a service failing? | `services/<service>/<host>.log` (ollama, dockerd, corosync, HA add-ons, unifi-os, ...) |
+| Why is a host misbehaving? | `hosts/<host>/<program>.log` |
+| Why is a service failing? | `services/<service>/<host>.log` (ollama, dockerd, corosync, HA add-ons, ...) |
 | What is the firewall blocking? | `other/<host>/filterlog.log` |
 | Who sent something unexpected? | `other/unknown-<ip>/<program>.log` |
 
-The sender is the **source IP** looked up in `inventory/hosts.yml`; the hostname inside
-a message never picks a folder (a guest used twice, the two `caddy` guests, becomes
-`caddy-<vmid>`). Program names are reduced to a safe name, so `..`, `/` and empty names
-cannot leave the tree (empty or unusable: `unknown-program.log`). Each line keeps the
-sender's own hostname plus the source IP. The service list is
-`rsyslog_receiver_services` in `roles/rsyslog_receiver/defaults/main.yml`.
+The host is the **source IP** looked up in `inventory/hosts.yml`; the hostname inside a message
+never picks a folder (the two `caddy` guests become `caddy-<vmid>`). Program names are reduced to
+safe characters, so `..`, `/` or an empty name cannot leave the tree (`unknown-program.log`).
+The service list is `rsyslog_receiver_services` in `roles/rsyslog_receiver/defaults/main.yml`;
+the ruleset is `roles/rsyslog_receiver/templates/listener.conf.j2`.
 
 ```bash
-.venv/bin/ansible-playbook playbooks/rsyslog-receiver.yml --check --diff
-.venv/bin/ansible-playbook playbooks/rsyslog-receiver.yml --diff       # restarts rsyslog on CT 115
-.venv/bin/ansible-playbook playbooks/rsyslog-forwarder.yml --check --diff -K   # burndev only so far
-.venv/bin/ansible-playbook playbooks/rsyslog-forwarder.yml --diff -K
+make ansible-rsyslog-check             # receiver on CT 115, preview
+make ansible-rsyslog                   # apply (restarts rsyslog; UDP sent meanwhile is lost)
+make ansible-rsyslog-forwarder-check   # burndev, preview (asks for sudo)
+make ansible-rsyslog-forwarder         # apply (restarts rsyslog on burndev)
 ```
 
-(`make ansible-rsyslog-check`, `make ansible-rsyslog`, `make ansible-rsyslog-forwarder-check`,
-`make ansible-rsyslog-forwarder`.)
+**Before the first apply.** The receiver play stops, changing nothing, unless `logs/.nas-sentinel`
+and `logs/hosts`, `logs/services`, `logs/other` exist and are writable by CT 115's root. The guest
+sees `logs/` as read-only, so create them from outside (burndev's `/mnt/syn/logs` or the Synology)
+with an owner and mode that let the guest's root create folders inside them, then `touch` the
+sentinel. rsyslog will not start without the sentinel, so an unmounted path is never filled on local
+disk; the guard retries every 60 s. If the bind mount was empty when CT 115 started, restart the CT.
 
-**Before the first apply.** The role stops, changing nothing, unless `logs/.nas-sentinel`
-exists and `logs/hosts`, `logs/services` and `logs/other` exist and are writable by CT 115's
-root. The guest sees `logs/` itself as read-only (`dr-xr-xr-x nobody`), so the three folders
-must be created from outside the guest (burndev's `/mnt/syn/logs`, or the Synology) in a way
-that lets the guest's root create sender folders inside them; decide the owner and mode, then
-create the sentinel (`touch`). rsyslog on CT 115 will not start without the sentinel, so an
-unmounted path is never filled on local disk (journald keeps the guest's own logs meanwhile). The
-guard retries every 60 s, so a slow NAS at boot recovers; but if the bind mount was empty when CT 115
-started, only a CT restart brings the path back, and while rsyslog is failed on CT 115 there is no central log.
-Check from burndev: `ssh pve-core 'pct exec 115 -- sh -c "test -w /mnt/synology/homelab/logs/hosts && echo writable"'`.
+**An apply** installs the config with a backup, runs `rsyslogd -N1` on the whole
+`/etc/rsyslog.conf`, and on failure puts the previous file back and does not restart rsyslog.
+`--check` cannot validate (nothing is written). The failed run leaves the backup beside the file
+(`10-remote-listener.conf.<timestamp>~`).
 
-**Safety of an apply.** The whole configuration (`rsyslogd -N1` on `/etc/rsyslog.conf`, with its
-includes and lookup tables) is validated before any restart; if it fails, the previous files are put
-back and rsyslog is not restarted. `--check` shows the diff but cannot validate (nothing is written).
-The restart drops UDP messages sent during it; TCP senders reconnect, and burndev now queues.
+**Forwarding** (`roles/rsyslog_forwarder`) replaces burndev's hand-made `60-forward.conf` and
+`65-forward-loki.conf`, renaming them to `*.replaced`. To undo by hand: rename them back, remove
+`60-homelab-forward.conf`, restart rsyslog. Each destination (receiver, Loki) has its own bounded
+disk queue in `/var/spool/rsyslog`; this reduces loss during an outage but cannot promise none.
+Add a host by listing it in `rsyslog_forwarders` in `inventory/groups.yml`.
 
-**Forwarding.** `roles/rsyslog_forwarder` replaces the hand-made `60-forward.conf` and
-`65-forward-loki.conf` (kept beside them as `*.replaced`; rollback = rename them back, remove
-`60-homelab-forward.conf`, restart rsyslog). Each destination has its own disk-assisted queue in
-`/var/spool/rsyslog` (local, not NFS), bounded by `queue.maxDiskSpace`, kept across restarts. This
-reduces loss during an outage; it cannot promise none (a crash or a cut TCP connection mid-send).
-Add hosts by listing them in the `rsyslog_forwarders` group in `inventory/groups.yml`, one host
-group at a time, after checking their connection and privileges.
+**Rotation:** daily, 30 rotations, for the three new folders. An idle log is not rotated
+(`notifempty`), so files of a sender that stopped stay until deleted by hand.
 
-**Rotation** (`-e rsyslog_receiver_rotation=true`, off until the history is migrated): daily, 30
-rotations and `maxage 30`, one logrotate block for the three folders. It does not mean every file
-disappears after 30 days: an empty replacement log is never rotated (`notifempty`), so once a
-sender stops, its last rotated file stays until deleted by hand, `maxage` is only checked when a log rotates, and files
-outside the globs (`*.pre-split*`) are never rotated or removed.
-
-**One-time migration of the old flat tree** (`scripts/migrate_logs_layout.py`; delete it after use, it
-stays in git history). It runs inside CT 115 as root, refuses a path that is not the NAS export or has no
-sentinel, never replaces an existing file (an old file that would collide with another or with a live
-one is kept as `<name>.pre-split.<olddir>_<oldfile>`), verifies each move and records it in
-`other/.migration-manifest.jsonl`:
-
-```bash
-RULES=$(python3 scripts/migrate_logs_layout.py --print-rules | base64 -w0)
-ssh pve-core "pct exec 115 -- python3 - plan --logs /mnt/synology/homelab/logs --rules-b64 $RULES" < scripts/migrate_logs_layout.py
-# apply / undo: the same command with `apply` or `undo`
-```
-
-`plan` changes nothing and can also run on burndev against `/mnt/syn/logs`. Do not enable rotation until
-the migration is verified: `undo` only restores files that are unchanged, and rotating or compressing a
-migrated file counts as changed. Old rotated files (`*.log.N[.gz]`) sit in logrotate's own numbered chain
-and may be shifted or deleted; old live files of still-active programs are kept as `.pre-split`. Most
-history will probably stay until deleted by hand (not verified with logrotate; the plan prints the
-`.pre-split` byte total), so do not rely on it ageing out in 30 days.
+**Old logs** stay in `logs/rsyslog/` on the NAS. Nothing writes there after the receiver is
+applied and nothing rotates or deletes it; remove it by hand when you no longer need it.
 
 ## Notes
 

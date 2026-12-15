@@ -1,30 +1,17 @@
 ---
-# Forward this host's syslog to the central receiver (CT 115, which files it on the
-# NAS) and to Loki (Alloy's syslog source on kwsdisplay). Targets come from
-# inventory/hosts.yml by name.
+# Forward this host's syslog to the central receiver (CT 115 files it on the NAS) and
+# to Loki (Alloy's syslog source on kwsdisplay). Addresses come from inventory/hosts.yml.
 rsyslog_forwarder_inventory_file: "{{ playbook_dir }}/../../../inventory/hosts.yml"
 rsyslog_forwarder_receiver_name: operations
 rsyslog_forwarder_receiver_port: 514
 rsyslog_forwarder_loki_name: kwsdisplay
 rsyslog_forwarder_loki_port: 1514
 
-# One disk-assisted queue per destination, on local disk (never NFS), bounded:
-# memory first, then up to max_disk of spool while the target is down. When both
-# are full new messages for that target are dropped, not queued without limit.
+# Each destination has its own disk-assisted queue on local disk (never NFS). When the
+# memory queue and max_disk are both full, messages for that destination are dropped.
 rsyslog_forwarder_spool: /var/spool/rsyslog
 rsyslog_forwarder_queue_size: 20000
-rsyslog_forwarder_queue_high_watermark: 16000
-rsyslog_forwarder_queue_low_watermark: 4000
 rsyslog_forwarder_queue_max_disk: 256m
-# Seconds between attempts to reach a target that is down.
-rsyslog_forwarder_resume_interval: 30
 
-# The hand-made forward files this role replaces (kept next to them as *.replaced).
+# The hand-made forward files this role replaces; renamed to <file>.replaced, not deleted.
 rsyslog_forwarder_replaced: [60-forward.conf, 65-forward-loki.conf]
-
-# Paths and commands, overridden by tests/test_rsyslog.sh.
-rsyslog_forwarder_conf_dir: /etc/rsyslog.d
-rsyslog_forwarder_owner: root
-rsyslog_forwarder_group: root
-rsyslog_forwarder_validate_cmd: /usr/sbin/rsyslogd -N1 -f /etc/rsyslog.conf
-rsyslog_forwarder_manage_service: true

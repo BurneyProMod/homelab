@@ -1,20 +1,14 @@
 ---
-# Central syslog receiver on CT 115 "operations": files syslog from the homelab on
-# the Synology under logs/{hosts,services,other}/ (roles/rsyslog_receiver).
+# Central syslog receiver on CT 115 "operations" (roles/rsyslog_receiver).
 #
 #   ansible-playbook playbooks/rsyslog-receiver.yml --check --diff
 #   ansible-playbook playbooks/rsyslog-receiver.yml --diff
 #
-# The apply restarts rsyslog on CT 115: TCP senders reconnect, UDP messages sent
-# during the restart are lost. Run it only after the NAS folders and sentinel exist
-# (iac/ansible/README.md "Central syslog"); the play checks and stops if they do not.
-# A configuration rsyslog rejects is rolled back before any restart.
-# Rotation is off until the history migration is verified:
-#   -e rsyslog_receiver_rotation=true
+# The apply restarts rsyslog on CT 115: TCP senders reconnect, UDP messages sent during
+# the restart are lost. The play stops, changing nothing, until the NAS folders and the
+# sentinel exist (iac/ansible/README.md "Central syslog").
 - name: Central rsyslog receiver
   hosts: ops
   gather_facts: false
-  # A task failing after the config was installed must not lose the restart that loads it.
-  force_handlers: true
   roles:
     - rsyslog_receiver

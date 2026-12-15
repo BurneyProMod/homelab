@@ -1,21 +1,18 @@
 # Managed by iac/ansible/roles/rsyslog_forwarder. Do not edit on the host.
 #
 # Replaces the hand-made 60-forward.conf and 65-forward-loki.conf (kept as *.replaced).
-# Plain TCP, as before, but each destination now has its own bounded disk-assisted
-# queue in {{ rsyslog_forwarder_spool }}: messages wait there while the target is down and
-# are sent when it returns. This reduces loss; a crash or a connection cut mid-send can
-# still lose the messages in flight. timeoutEnqueue=0: when a queue is full the message for
-# that destination is dropped at once instead of holding up the host's own logging.
+# Plain TCP, as before. Each destination has its own queue in {{ rsyslog_forwarder_spool }}:
+# messages wait there while the target is down and are sent when it returns. A crash or a
+# cut connection can still lose messages in flight. timeoutEnqueue=0: when a queue is full
+# the message for that destination is dropped at once instead of holding up local logging.
 {% for t in rsyslog_forwarder_targets %}
 
 # {{ t.label }}
 *.* action(type="omfwd" name="forward-{{ t.name }}" target="{{ t.host }}" port="{{ t.port }}" protocol="tcp"
-           action.resumeRetryCount="-1" action.resumeInterval="{{ rsyslog_forwarder_resume_interval }}"
+           action.resumeRetryCount="-1"
            queue.type="LinkedList" queue.filename="forward-{{ t.name }}"
            queue.spoolDirectory="{{ rsyslog_forwarder_spool }}"
            queue.size="{{ rsyslog_forwarder_queue_size }}"
-           queue.highWatermark="{{ rsyslog_forwarder_queue_high_watermark }}"
-           queue.lowWatermark="{{ rsyslog_forwarder_queue_low_watermark }}"
            queue.maxDiskSpace="{{ rsyslog_forwarder_queue_max_disk }}"
            queue.saveOnShutdown="on" queue.timeoutEnqueue="0")
 {% endfor %}

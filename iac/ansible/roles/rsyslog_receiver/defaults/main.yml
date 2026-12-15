@@ -1,87 +1,28 @@
 ---
-# Central syslog receiver (CT 115 "operations"): files incoming syslog on the
-# NAS under <root>/{hosts,services,other}/ by what you would search for when
-# something fails. See iac/ansible/README.md "Central syslog".
+# Central syslog receiver on CT 115. Files syslog on the NAS under hosts/, services/
+# and other/. See iac/ansible/README.md "Central syslog".
 
 # The NAS path as CT 115 sees it (Proxmox bind mount of NFS /volume1/homelab).
 rsyslog_receiver_logs_root: /mnt/synology/homelab/logs
-# An empty file created once on the NAS by hand. rsyslog refuses to start without
-# it, so an unmounted (empty) path is never filled with logs on local disk.
+# An empty file created once on the NAS by hand. rsyslog will not start without it,
+# so an unmounted (empty) path is never filled with logs on local disk.
 rsyslog_receiver_sentinel: "{{ rsyslog_receiver_logs_root }}/.nas-sentinel"
-# The three top-level folders; each must exist and be writable by this guest's root.
-rsyslog_receiver_classes: [hosts, services, other]
-
-# Senders are the guests and physical hosts of inventory/hosts.yml, by IP.
-rsyslog_receiver_inventory_file: "{{ playbook_dir }}/../../../inventory/hosts.yml"
-
-# Programs that are services: filed as services/<program>/<sender>.log.
-# Prefixes handled in the ruleset: app_<hash>_<name> (HA add-ons, filed as
-# <name>) and hassio_* . Everything else is a host program: hosts/<sender>/<program>.log.
-rsyslog_receiver_services:
-  - ollama
-  - claude
-  - docker
-  - dockerd
-  - containerd
-  - prometheus-node-exporter
-  - node_exporter
-  - scrutiny-collector
-  - mergerfs
-  - smbd
-  - corosync
-  - pmxcfs
-  - pvedaemon
-  - pveproxy
-  - pvescheduler
-  - pvestatd
-  - pve-firewall
-  - pvefw-logger
-  - pve-ha-crm
-  - pve-ha-lrm
-  - pve-guests
-  - pve-notify-worker
-  - spiceproxy
-  - vzdump
-  - qmeventd
-  - lxcfs
-  - postfix
-  - proxmox-mail-forward
-  - unbound
-  - dnsmasq
-  - dnsmasq-dhcp
-  - miniupnpd
-  - ntopng
-  - dpinger
-  - wireguard
-  - lighttpd
-  - mdns-repeater
-  - configd.py
-  - unifi-os
-  - homeassistant
-  - haos-supervisor
-# Traffic noise: filed as other/<sender>/<program>.log, away from the failure search.
-rsyslog_receiver_noise: [filterlog]
-
-# Listening port (UDP and TCP). Tests use a high port.
 rsyslog_receiver_port: 514
-
-# Files kept open at once (sender x program, per class, on NFS).
-rsyslog_receiver_dyna_cache_size: 500
-
-# Rotation of the sorted tree. Off until the history migration is verified: the
-# migration is only reversible before the first rotation.
-rsyslog_receiver_rotation: false
+# Senders are the hosts and guests of this file, matched by IP.
+rsyslog_receiver_inventory_file: "{{ playbook_dir }}/../../../inventory/hosts.yml"
 rsyslog_receiver_retention_days: 30
-# Run after rotation so rsyslog reopens its files (the Debian helper sends HUP).
-rsyslog_receiver_rotate_cmd: /usr/lib/rsyslog/rsyslog-rotate
 
-# Paths and commands, overridden by tests/test_rsyslog.sh.
 rsyslog_receiver_conf_dir: /etc/rsyslog.d
-rsyslog_receiver_systemd_dir: /etc/systemd/system
-rsyslog_receiver_logrotate_dir: /etc/logrotate.d
-rsyslog_receiver_validate_cmd: /usr/sbin/rsyslogd -N1 -f /etc/rsyslog.conf
-# Owner of the files the role writes (root; tests run as a normal user).
-rsyslog_receiver_owner: root
-rsyslog_receiver_group: root
-# false: write files and validate, never touch the service (tests).
-rsyslog_receiver_manage_service: true
+rsyslog_receiver_main_conf: /etc/rsyslog.conf
+
+# Programs filed as services/<program>/<host>.log. Home Assistant add-ons (app_*)
+# and hassio_* are services too. Everything else is hosts/<host>/<program>.log.
+rsyslog_receiver_services:
+  [ollama, claude, docker, dockerd, containerd, prometheus-node-exporter, node_exporter,
+   scrutiny-collector, mergerfs, smbd, corosync, pmxcfs, pvedaemon, pveproxy, pvescheduler,
+   pvestatd, pve-firewall, pvefw-logger, pve-ha-crm, pve-ha-lrm, pve-guests,
+   pve-notify-worker, spiceproxy, vzdump, qmeventd, lxcfs, postfix, proxmox-mail-forward,
+   unbound, dnsmasq, dnsmasq-dhcp, miniupnpd, ntopng, dpinger, wireguard, lighttpd,
+   mdns-repeater, configd.py, unifi-os, homeassistant, haos-supervisor]
+# Firewall traffic, filed as other/<host>/<program>.log away from the failure search.
+rsyslog_receiver_noise: [filterlog]

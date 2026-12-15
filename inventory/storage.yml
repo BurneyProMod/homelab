@@ -334,6 +334,6 @@ syslog_tree:
   live_layout: logs/rsyslog/<sender hostname>/<program>.log, written by the hand-made receiver
   live_size: 18 GB, no rotation (OPNsense filterlog.log alone is 8.7 GB, about 68 MB/day)
   other_folders: summaries/ (not touched by syslog)
-  desired_layout: logs/{hosts,services,other}/ by iac/ansible/roles/rsyslog_receiver, daily rotation, 30 days
+  desired_layout: logs/{hosts,services,other}/ by iac/ansible/roles/rsyslog_receiver, daily rotation, 30 days; old logs/rsyslog/ is left as is (not rotated, not migrated)
   state: new layout not deployed; CT-root cannot create folders under logs/ (dr-xr-xr-x in the guest), to be solved first
   verified: "2026-12-15"
