@@ -1,10 +1,49 @@
 modules:
-  http_2xx:
+  # Edge reachability through Caddy (job blackbox-edge). 302/401 pass on
+  # purpose: forward_auth answers before the app is consulted.
+  http_edge:
     prober: http
     timeout: 5s
     http:
       valid_status_codes: [200, 302, 401]
       no_follow_redirects: true
+  # Application readiness (job blackbox-http): 200 only, no redirects, and
+  # the body each app returns when it is actually serving.
+  http_arr_ping:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      no_follow_redirects: true
+      fail_if_body_not_matches_regexp: ['"status":\s*"OK"']
+  http_jellyfin_health:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      no_follow_redirects: true
+      fail_if_body_not_matches_regexp: ['^Healthy']
+  http_immich_ping:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      no_follow_redirects: true
+      fail_if_body_not_matches_regexp: ['"res":\s*"pong"']
+  http_qbittorrent:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      no_follow_redirects: true
+      fail_if_body_not_matches_regexp: ['qBittorrent']
+  http_homeassistant:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      no_follow_redirects: true
+      fail_if_body_not_matches_regexp: ['"name":\s*"Home Assistant"']
   icmp:
     prober: icmp
     timeout: 5s

@@ -64,6 +64,40 @@ homelab_backup_collector_last_run_seconds{host="$HOSTNAME"} $NOW
 # HELP homelab_backup_collector_success 1 if the collector ran without errors.
 # TYPE homelab_backup_collector_success gauge
 homelab_backup_collector_success{host="$HOSTNAME"} 1
+# HELP homelab_backup_state 1 for the job's current state (ok, failed, stale, unknown).
+# TYPE homelab_backup_state gauge
+homelab_backup_state{host="$HOSTNAME",job="app-data",state="ok"} 1
+homelab_backup_state{host="$HOSTNAME",job="app-data",state="failed"} 0
+homelab_backup_state{host="$HOSTNAME",job="app-data",state="stale"} 0
+homelab_backup_state{host="$HOSTNAME",job="app-data",state="unknown"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-core",state="ok"} 1
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-core",state="failed"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-core",state="stale"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-core",state="unknown"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-exu",state="ok"} 1
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-exu",state="failed"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-exu",state="stale"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-exu",state="unknown"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-gpu",state="ok"} 1
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-gpu",state="failed"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-gpu",state="stale"} 0
+homelab_backup_state{host="$HOSTNAME",job="vzdump-pve-gpu",state="unknown"} 0
+homelab_backup_state{host="$HOSTNAME",job="burndev-config",state="ok"} 1
+homelab_backup_state{host="$HOSTNAME",job="burndev-config",state="failed"} 0
+homelab_backup_state{host="$HOSTNAME",job="burndev-config",state="stale"} 0
+homelab_backup_state{host="$HOSTNAME",job="burndev-config",state="unknown"} 0
+homelab_backup_state{host="$HOSTNAME",job="kwsdisplay-config",state="ok"} 1
+homelab_backup_state{host="$HOSTNAME",job="kwsdisplay-config",state="failed"} 0
+homelab_backup_state{host="$HOSTNAME",job="kwsdisplay-config",state="stale"} 0
+homelab_backup_state{host="$HOSTNAME",job="kwsdisplay-config",state="unknown"} 0
+homelab_backup_state{host="$HOSTNAME",job="grafana-db",state="ok"} 1
+homelab_backup_state{host="$HOSTNAME",job="grafana-db",state="failed"} 0
+homelab_backup_state{host="$HOSTNAME",job="grafana-db",state="stale"} 0
+homelab_backup_state{host="$HOSTNAME",job="grafana-db",state="unknown"} 0
+homelab_backup_state{host="$HOSTNAME",job="homeassistant",state="ok"} 1
+homelab_backup_state{host="$HOSTNAME",job="homeassistant",state="failed"} 0
+homelab_backup_state{host="$HOSTNAME",job="homeassistant",state="stale"} 0
+homelab_backup_state{host="$HOSTNAME",job="homeassistant",state="unknown"} 0
 EOF
 chmod 644 "$PROM_FILE"
 echo "Wrote synthetic healthy metrics to $PROM_FILE"

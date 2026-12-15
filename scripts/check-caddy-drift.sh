@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Compare the live HA Caddy pair configuration against the repository and
-# secrets. Exit 0 if no drift, exit 1 if differences are found.
+# secrets. Exit 0 if no drift, 1 if differences are found, 2 if a node could
+# not be checked (unreachable, command failed): then the result is incomplete
+# and says nothing about drift.
 
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SECRET="${HOME}/.secrets/docker-caddy.env"
+SECRET="${CADDY_SECRET_FILE:-$HOME/.secrets/docker-caddy.env}"
 CADDY_SRC="$REPO_DIR/config/caddy"
 
 # Per-node facts.
@@ -31,6 +33,7 @@ declare -A PRIORITY=(
 )
 
 DRIFT=0
+ERROR=0
 
 lxc_run() {
   local pve_host="$1" lxc_id="$2" cmd="$3"
@@ -54,15 +57,26 @@ check_file() {
     [ "${NODE_LXC[$h]}" = "$lxc_id" ] && pve_host="$h" && break
   done
 
-  if ! lxc_run "$pve_host" "$lxc_id" "test -f $remote_path"; then
+  # ROOT is unset on the nodes; tests point it at a sandbox tree.
+  local rc=0 tmp
+  lxc_run "$pve_host" "$lxc_id" "test -f \${ROOT:-}$remote_path" || rc=$?
+  if [ "$rc" -eq 1 ]; then
     echo "DRIFT: $label missing on LXC $lxc_id ($remote_path)"
     DRIFT=1
     return
+  elif [ "$rc" -ne 0 ]; then
+    echo "ERROR: cannot check $label on LXC $lxc_id (exit $rc)"
+    ERROR=1
+    return
   fi
 
-  local tmp
   tmp="$(mktemp)"
-  lxc_run "$pve_host" "$lxc_id" "cat $remote_path" > "$tmp"
+  if ! lxc_run "$pve_host" "$lxc_id" "cat \${ROOT:-}$remote_path" > "$tmp"; then
+    echo "ERROR: cannot read $label on LXC $lxc_id"
+    ERROR=1
+    rm -f "$tmp"
+    return
+  fi
   if ! diff -q "$local_path" "$tmp" >/dev/null 2>&1; then
     echo "DRIFT: $label differs on LXC $lxc_id"
     if [ "$is_secret" != "true" ]; then
@@ -90,6 +104,10 @@ for lxc_id in 103 101; do
   rm -f "$tmp_kv"
 done
 
+if [ "$ERROR" -eq 1 ]; then
+  echo "Check incomplete: see ERROR lines (exit 2, drift unknown)."
+  exit 2
+fi
 if [ "$DRIFT" -eq 0 ]; then
   echo "No drift detected for Caddy HA pair."
 else

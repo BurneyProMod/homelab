@@ -53,3 +53,19 @@ test_docker_dropin_orders_after_pool_without_requiring_it() {
   assert_file_contains "$f" "Wants=data-pool.mount"
   assert_file_lacks "$f" "Requires"
 }
+
+test_textfile_playbook_links_collectors_and_opens_the_dir() {
+  printf '[defaults]\nlocalhost_warning = False\n' > "$SANDBOX/ansible.cfg"
+  mkdir -p "$SANDBOX/tf" "$SANDBOX/deb"; echo 'smartmon_device_smart_healthy 1' > "$SANDBOX/deb/smartmon.prom"
+  RC=0
+  ANSIBLE_CONFIG="$SANDBOX/ansible.cfg" ANSIBLE_LOCAL_TEMP="$SANDBOX/at" \
+    "$REPO_DIR/iac/ansible/.venv/bin/ansible-playbook" "$REPO_DIR/iac/ansible/playbooks/burndev-textfile.yml" \
+    -i burndev, -e ansible_connection=local -e ansible_become=false -e "ansible_python_interpreter=$REPO_DIR/iac/ansible/.venv/bin/python" \
+    -e "textfile_dir=$SANDBOX/tf" -e "textfile_debian_dir=$SANDBOX/deb" \
+    -e "textfile_owner=$(id -un)" -e "textfile_writer_group=$(id -gn)" \
+    > "$SANDBOX/play.log" 2>&1 || RC=$?
+  assert_eq "$RC" 0 "$(tail -20 "$SANDBOX/play.log")"
+  assert_eq "$(stat -c %a "$SANDBOX/tf")" 1775
+  assert_eq "$(cat "$SANDBOX/tf/smartmon.prom")" 'smartmon_device_smart_healthy 1'
+  [ -L "$SANDBOX/tf/apt.prom" ] || fail "apt.prom not linked"
+}
