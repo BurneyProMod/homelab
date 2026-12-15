@@ -7,8 +7,13 @@ OUT=${1:-audit/$(date +%F)/raw}
 mkdir -p "$OUT"
 P=scripts/audit/probe-host.sh
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=8"
-NODES="pve-core pve-exu pve-gpu"
-HOSTS="kwsdisplay kws-rpi-1 synology k3s-core k3s-exu k3s-gpu homeassistant"
+# Hosts probed over SSH: physical hosts (those without `audit: false`) and the
+# k3s VMs, from the inventory.
+HOSTS="$(python3 -c '
+import yaml
+d = yaml.safe_load(open("inventory/hosts.yml"))
+print(*[h["id"] for h in d["physical_hosts"] if h.get("audit", True)],
+      *[g["name"] for g in d["guests"]["vm"] if g.get("role") == "k3s"])')" || exit 1
 
 run(){ # name, command...
   local name=$1; shift
@@ -17,7 +22,7 @@ run(){ # name, command...
 
 run pve-cluster bash -c "$SSH pve-core bash -s < scripts/audit/probe-pve.sh"
 run burndev bash "$P"
-for h in $NODES $HOSTS; do run "$h" bash -c "$SSH $h bash -s < $P" & done
+for h in $HOSTS; do run "$h" bash -c "$SSH $h bash -s < $P" & done
 # LXCs: probe through pct exec on their node (running ones only).
 python3 - "$OUT/pve-cluster.txt" <<'PY' > "$OUT/.lxcs"
 import json,sys,re

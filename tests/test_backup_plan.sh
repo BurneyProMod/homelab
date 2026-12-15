@@ -137,6 +137,28 @@ test_unknown_kind_is_a_usage_error() {
   assert_eq "$RC" 2
 }
 
+test_the_runner_refuses_a_plan_line_with_a_missing_or_empty_field() {
+  # the runner's own reader, fed a planner that prints the lines in $PLAN_OUT
+  log() { echo "$*"; }
+  eval "$(sed -n '/^plan() {/,/^}/p' "$REPO_DIR/scripts/backup-app-data.sh")"
+  export PLAN_OUT="$SANDBOX/lines"
+  printf '#!/bin/sh\ncat "$PLAN_OUT"\n' > "$SANDBOX/bin/python3"
+  chmod +x "$SANDBOX/bin/python3"
+  printf 'a\tb c\t-\nd\te\tf\n' > "$PLAN_OUT"
+  plan ROWS guests 3
+  assert_eq "${#ROWS[@]}" 2
+  assert_eq "${ROWS[0]}" $'a\tb c\t-'
+  : > "$PLAN_OUT"; plan ROWS guests 3
+  assert_eq "${#ROWS[@]}" 0
+  local bad got
+  for bad in $'a\tb' $'a\t\tc' $'a\tb\tc\td' $'a\tb\t'; do
+    printf 'x\ty\tz\n%s\n' "$bad" > "$PLAN_OUT"
+    RC=0; got="$(plan ROWS guests 3)" || RC=$?
+    assert_eq "$RC" 1 "accepted: $bad"
+    [[ "$got" == *"malformed line in the backup plan (guests)"* ]] || fail "$bad: $got"
+  done
+}
+
 # ── destination checks (no two sources may share a backup path) ──
 problems() { # JSON rows -> one problem per line
   python3 -c 'import importlib.util, json, sys

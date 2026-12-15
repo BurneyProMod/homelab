@@ -70,6 +70,8 @@ for lxc_id in "${CADDY_ORDER[@]}"; do
   check_file "crossroutes.sh" "$lxc_id" "/usr/local/sbin/crossroutes.sh" "$CADDY_SRC/crossroutes.sh"
   check_file "crossroute.service" "$lxc_id" "/etc/systemd/system/crossroute.service" "$CADDY_SRC/crossroute.service"
 
+  check_file "envfile.conf" "$lxc_id" "/etc/systemd/system/caddy.service.d/envfile.conf" "$CADDY_SRC/envfile.conf"
+
   # keepalived.conf is generated per-node.
   tmp_kv="$(mktemp)"
   generate_keepalived "$lxc_id" > "$tmp_kv"

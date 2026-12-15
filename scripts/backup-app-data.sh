@@ -72,7 +72,7 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"; }
 # "targets" so monitoring can tell which target failed and when each last
 # succeeded.
 FAILURES=0
-declare -A FAILED_TARGETS=() T_SOURCE=() T_START=() T_END=() T_ARTIFACT=() T_ERRORS=() T_DIR=()
+declare -A FAILED_TARGETS=() T_SOURCE=() T_START=() T_END=() T_ARTIFACT=() T_ERRORS=() T_DIR=() T_PARTS=()
 TARGET_ORDER=()
 CUR_TARGET=""
 TOTAL_TARGETS=0
@@ -99,6 +99,10 @@ begin_target() { # name source dir(relative to BACKUP_ROOT)
   T_START["$1"]="$(date +%s)"
 }
 set_artifact() { [ -n "$CUR_TARGET" ] && T_ARTIFACT["$CUR_TARGET"]="$1"; return 0; }
+# expect_part rel: something the current target's copy must contain, relative
+# to the target dir. SNAPSHOT.json records these, so restore_checks.py can tell
+# that one is gone instead of only checking what survived.
+expect_part() { T_PARTS["$CUR_TARGET"]+="$1"$'\n'; }
 # mark_done dir: stamp a cleanly completed target. Monitoring reads the stamp
 # because rsync -a keeps source mtimes, so file times alone look stale.
 mark_done() {
@@ -160,63 +164,39 @@ dir_slug() { echo "$1" | sed -e 's#^/##' -e 's#/#_#g'; }
 
 # ── Plan (source of truth: inventory/, through scripts/backup_plan.py) ─────────
 # One planner call per list; any inventory problem fails the planner, and so
-# the whole run, before anything is touched. Lines are tab-separated with no
-# empty field ("-" for none), so `IFS=$'\t' read` keeps every field in place.
-plan() { # var kind
-  local __out
+# the whole run, before anything is touched. Each list keeps the planner's own
+# lines: fields are tab-separated and never empty ("-" for none), so
+# `IFS=$'\t' read` keeps every field in place. A line with the wrong number of
+# fields, or an empty one, aborts the run rather than shifting what follows.
+plan() { # array kind fields
+  local __out __bad
   if ! __out="$(python3 "$REPO_DIR/scripts/backup_plan.py" "$2")"; then
     log "ERROR: the backup plan ($2) could not be read from the inventory. Aborting."
     exit 1
   fi
-  printf -v "$1" '%s' "$__out"
+  __bad="$(awk -F'\t' -v n="$3" '$0 != "" { bad = NF != n; for (i = 1; i <= NF; i++) if ($i == "") bad = 1; if (bad) print }' <<< "$__out")"
+  if [ -n "$__bad" ]; then
+    log "ERROR: malformed line in the backup plan ($2): $(head -1 <<< "$__bad"). Aborting."
+    exit 1
+  fi
+  mapfile -t "$1" < <(sed '/^$/d' <<< "$__out")
 }
 load_plan() {
-  plan GUEST_LINES guests
-  plan PG_LINES postgres
-  plan STANDALONE_LINES standalone
-  plan K3S_LINES k3s
-  plan EXPECTED_LINES targets
+  plan GUESTS guests 6           # label ip type jump pause sources
+  plan STANDALONE standalone 6   # label ip ssh_user type jump sources
+  plan PG_TARGETS postgres 6     # label ip container user scope database
+  plan K3S_NODES k3s 2           # name ip
+  plan EXPECTED targets 1        # kind:label
 
-  # GUESTS entries: label|target|jump|type|pause(comma sep or -)|source-dirs(space sep)
-  # type: docker = compose project dirs + named volumes; native = data dirs only
-  # jump: "-" or "root@192.168.1.40" (caddy LXC 101 bridges to the 10.30.0.0/24 media VLAN)
-  GUESTS=()
-  while IFS=$'\t' read -r blabel ip btype bjump bpause sources; do
-    [ -n "$blabel" ] || continue
-    GUESTS+=("$blabel|root@$ip|$bjump|$btype|$bpause|$sources")
-  done <<< "$GUEST_LINES"
-
-  # PG_TARGETS entries: label|target|container|user|scope|database
-  PG_TARGETS=()
-  while IFS=$'\t' read -r blabel ip container user scope database; do
-    [ -n "$blabel" ] || continue
-    PG_TARGETS+=("$blabel|root@$ip|$container|$user|$scope|$database")
-  done <<< "$PG_LINES"
-
-  # STANDALONE entries: label|target|ssh_user|jump|type|sources
-  STANDALONE=()
-  while IFS=$'\t' read -r blabel ip ssh_user btype bjump sources; do
-    [ -n "$blabel" ] || continue
-    STANDALONE+=("$blabel|$ssh_user@$ip|$ssh_user|$bjump|$btype|$sources")
-  done <<< "$STANDALONE_LINES"
-
-  # K3S_NODES entries: name|npburney@ip (running guests with role k3s)
-  K3S_NODES=()
-  while IFS=$'\t' read -r name ip; do
-    [ -n "$name" ] || continue
-    K3S_NODES+=("$name|npburney@$ip")
-  done <<< "$K3S_LINES"
-
-  # What was parsed must be exactly the planner's own target list: a line lost
-  # or split while reading the lists above aborts the run here.
+  # The lists must cover exactly the planner's own target list.
   local discovered expected
   discovered="$( {
-    for e in "${GUESTS[@]}"; do echo "guest:${e%%|*}"; done
-    for e in "${STANDALONE[@]}"; do echo "standalone:${e%%|*}"; done
-    for e in "${PG_TARGETS[@]}"; do echo "postgres:${e%%|*}"; done
-    for e in "${K3S_NODES[@]}"; do echo "k3s:${e%%|*}"; done
+    for e in "${GUESTS[@]}"; do echo "guest:${e%%$'\t'*}"; done
+    for e in "${STANDALONE[@]}"; do echo "standalone:${e%%$'\t'*}"; done
+    for e in "${PG_TARGETS[@]}"; do echo "postgres:${e%%$'\t'*}"; done
+    for e in "${K3S_NODES[@]}"; do echo "k3s:${e%%$'\t'*}"; done
   } | LC_ALL=C sort)"
-  expected="$(sed '/^$/d' <<< "$EXPECTED_LINES" | LC_ALL=C sort)"
+  expected="$(printf '%s\n' "${EXPECTED[@]}" | sed '/^$/d' | LC_ALL=C sort)"
   if [ -z "$expected" ]; then
     log "ERROR: the backup plan has no targets. Aborting."
     exit 1
@@ -258,7 +238,7 @@ k3s_tool() { # [options] command [holder]; output goes to the log
 k3s_connect() {
   local node
   for node in "${K3S_NODES[@]}"; do
-    K3S_CTL="${node#*|}"
+    K3S_CTL="npburney@${node#*$'\t'}"
     k3s_tool ready && return 0
   done
   K3S_CTL=""
@@ -334,9 +314,11 @@ rsync_from() { # target jump src dest
 # capture_owners: record uid|gid|type|relpath for every entry under srcdir.
 # The runner cannot chown on the NAS, so this manifest is the ownership record;
 # scripts/restore-app-data.sh applies and checks it (restore, drill).
+# A name with a newline would split its row, or pass for another one: such
+# entries are left out of the manifest.
 capture_owners() { # target jump srcdir destdir
-  local target="$1" jump="$2" srcdir="$3" destdir="$4"
-  if ! ssh_run "$target" "$jump" "cd '$srcdir' && find . -printf '%U|%G|%y|%P\\n'" > "$destdir/.owners" 2>>"$LOG_FILE"; then
+  local target="$1" jump="$2" srcdir="$3" destdir="$4" nl=$'\n'
+  if ! ssh_run "$target" "$jump" "cd '$srcdir' && find . -name '*$nl*' -prune -o -printf '%U|%G|%y|%P\\n'" > "$destdir/.owners" 2>>"$LOG_FILE"; then
     warn "ownership manifest failed for $srcdir"
   fi
 }
@@ -363,7 +345,7 @@ remote_compose_file() { # target jump srcdir
 pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
   local label="$1" e
   for e in "${PG_TARGETS[@]}"; do
-    [ "${e%%|*}" = "$label" ] && return 0
+    [ "${e%%$'\t'*}" = "$label" ] && return 0
   done
   return 1
 }
@@ -377,7 +359,8 @@ pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
 # backup_guests: one target per guest: quiesce, copy, restart.
 backup_guests() {
   for entry in "${GUESTS[@]}"; do
-    IFS='|' read -r label target jump type pause sources <<< "$entry"
+    IFS=$'\t' read -r label ip type jump pause sources <<< "$entry"
+    target="root@$ip"
     base="$BACKUP_ROOT/$type/$label"
     begin_target "guest:$label" "$target:$sources" "$type/$label"
     set_artifact "$base"
@@ -415,6 +398,7 @@ backup_guests() {
     else
       for src in $sources; do
         dest="$base/$(dir_slug "$src")"
+        expect_part "$(dir_slug "$src")"
         log "  rsync $src -> $dest"
         $DRY_RUN && continue
         mkdir -p "$dest"
@@ -433,6 +417,7 @@ backup_guests() {
         # Anonymous volumes (64 hex chars) belong to no compose service.
         for v in $(grep -vE '^[0-9a-f]{64}$' <<< "$vols" || true); do
           vdest="$base/volumes/$v"
+          expect_part "volumes/$v"
           mkdir -p "$vdest"
           log "  volume $v"
           if ! rsync_from "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$vdest" 2>>"$LOG_FILE"; then
@@ -463,7 +448,8 @@ backup_guests() {
 # backup_standalone: one target per standalone host; nothing is stopped.
 backup_standalone() {
   for entry in "${STANDALONE[@]}"; do
-    IFS='|' read -r label target ssh_user jump type sources <<< "$entry"
+    IFS=$'\t' read -r label ip ssh_user type jump sources <<< "$entry"
+    target="$ssh_user@$ip"
     base="$BACKUP_ROOT/$type/$label"
     begin_target "standalone:$label" "$target:$sources" "$type/$label"
     set_artifact "$base"
@@ -477,6 +463,7 @@ backup_standalone() {
         db="${src#sqlite:}"
         dest="$base/sqlite_$(dir_slug "$db")"
         snap=".cache/homelab-backup/$(basename "$db")"
+        expect_part "sqlite_$(dir_slug "$db")/$(basename "$db")"
         log "  sqlite snapshot $db -> $dest"
         $DRY_RUN && continue
         mkdir -p "$dest"
@@ -488,6 +475,7 @@ backup_standalone() {
         continue
       fi
       dest="$base/$(dir_slug "$src")"
+      expect_part "$(dir_slug "$src")"
       log "  rsync $src -> $dest"
       $DRY_RUN && continue
       mkdir -p "$dest"
@@ -514,7 +502,8 @@ PG_KEEP=7
 # backup_postgres: one verified dump per Postgres target.
 backup_postgres() {
   for entry in "${PG_TARGETS[@]}"; do
-    IFS='|' read -r label target container user scope database <<< "$entry"
+    IFS=$'\t' read -r label ip container user scope database <<< "$entry"
+    target="root@$ip"
     jump="-"   # all pg guests are on the LAN (no jump needed)
     begin_target "postgres:$label" "$target:docker:$container" "postgres/$label"
     log "== $label: postgres $scope dump from $container =="
@@ -568,10 +557,12 @@ backup_k3s() {
     fi
 
     for entry in "${K3S_NODES[@]}"; do
-      IFS='|' read -r label target <<< "$entry"
+      IFS=$'\t' read -r label ip <<< "$entry"
+      target="npburney@$ip"
       dest="$BACKUP_ROOT/k8s/$label"
       begin_target "k3s:$label" "$target:/var/lib/rancher/k3s/storage" "k8s/$label"
       set_artifact "$dest"
+      expect_part .
       log "== k3s PVCs: $label ($target) =="
       if $DRY_RUN; then
         continue
@@ -588,7 +579,7 @@ backup_k3s() {
       # Ownership manifest (sudo runs the WHOLE command: npburney cannot cd into
       # root-owned /var/lib/rancher/k3s/storage itself).
       if ! ssh -n "${SSH_OPTS[@]}" "$target" \
-          "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
+          "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -name \"*"$'\n'"*\" -prune -o -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
         warn "ownership manifest failed for k3s $label"
       fi
     done
@@ -641,7 +632,7 @@ snapshot_create() {
       src="$SNAP_ROOT/$prev/$dir"; kind="carried:$prev"
     else
       log "  WARN: $t has no good copy to put in recovery point $ts"
-      printf '%s\tmissing\t%s\n' "$t" "$dir" >> "$manifest"
+      printf '%s\tmissing\t%s\t\n' "$t" "$dir" >> "$manifest"
       continue
     fi
     mkdir -p "$stage/$dir"
@@ -654,16 +645,25 @@ snapshot_create() {
       rc=1
       break
     fi
-    printf '%s\t%s\t%s\n' "$t" "$kind" "$dir" >> "$manifest"
+    printf '%s\t%s\t%s\t%s\n' "$t" "$kind" "$dir" "$(printf '%s' "${T_PARTS[$t]:-}" | tr '\n' '\037')" >> "$manifest"
   done
   if [ "$rc" -eq 0 ]; then
-    python3 - "$manifest" "$stage/SNAPSHOT.json" "$ts" <<'PYEOF' || rc=1
+    python3 - "$manifest" "$stage/SNAPSHOT.json" "$ts" "${prev:+$SNAP_ROOT/$prev/SNAPSHOT.json}" <<'PYEOF' || rc=1
 import json, sys
+try:
+    previous = json.load(open(sys.argv[4]))["targets"]
+except (OSError, ValueError, KeyError):
+    previous = {}
 targets = {}
 for line in open(sys.argv[1]):
-    name, kind, d = line.rstrip("\n").split("\t")
+    name, kind, d, parts = line.rstrip("\n").split("\t")
     src, _, frm = kind.partition(":")
     targets[name] = {"copy": src, "dir": d, **({"from": frm} if frm else {})}
+    if src == "fresh":
+        targets[name]["parts"] = [p for p in parts.split("\x1f") if p]
+    elif src == "carried" and "parts" in previous.get(name, {}):
+        # A carried copy is the older one: expect what it held, not today's plan.
+        targets[name]["parts"] = previous[name]["parts"]
 json.dump({"name": sys.argv[3], "targets": targets}, open(sys.argv[2], "w"), indent=2)
 PYEOF
   fi

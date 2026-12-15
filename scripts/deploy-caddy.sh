@@ -76,19 +76,9 @@ build_stage() {
   mkdir -p "$d"
   chmod 700 "$d"
   cp "$CADDY_SRC/Caddyfile" "$CADDY_SRC/check_caddy.sh" "$CADDY_SRC/crossroutes.sh" \
-     "$CADDY_SRC/crossroute.service" "$d/"
+     "$CADDY_SRC/crossroute.service" "$CADDY_SRC/envfile.conf" "$d/"
   install -m 600 "$SECRET" "$d/caddy.env"
   generate_keepalived "$id" > "$d/keepalived.conf"
-  # Load secrets without --environ (which logs them), and keep the custom
-  # Cloudflare-enabled binary outside the apt-owned /usr/bin path.
-  cat > "$d/envfile.conf" <<'EOF'
-[Service]
-EnvironmentFile=/etc/caddy/caddy.env
-ExecStart=
-ExecStart=/usr/local/bin/caddy run --config /etc/caddy/Caddyfile
-ExecReload=
-ExecReload=/usr/local/bin/caddy reload --config /etc/caddy/Caddyfile --force
-EOF
   cat > "$d/MANIFEST" <<'EOF'
 # name dest mode
 Caddyfile /etc/caddy/Caddyfile 644

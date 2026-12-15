@@ -19,7 +19,7 @@ test_verify_catches_a_lost_file() {
   rm "$(SNAPS)/$(point)/native/app1/srv_app1/data.txt"
   restore verify
   assert_eq "$RC" 1
-  assert_file_contains "$SANDBOX/rout.log" "guest:app1: native/app1/srv_app1: 1 path(s) in .owners are absent"
+  assert_file_contains "$SANDBOX/rout.log" "guest:app1: native/app1/srv_app1: 1 of 2 path(s) in .owners are absent"
 }
 
 test_verify_catches_a_truncated_dump() {
@@ -187,7 +187,7 @@ test_drill_failure_keeps_the_last_success_time() {
   rm "$(SNAPS)/$(point)/native/app1/srv_app1/data.txt"
   drill --target guest:app1
   assert_eq "$RC" 1
-  assert_file_contains "$SANDBOX/rout.log" "1 of 2 path(s) in .owners not restored"
+  assert_file_contains "$SANDBOX/rout.log" "1 of 2 path(s) in .owners are absent"
   assert_eq "$(drill_status 'd["success"], d["last_success"]')" "(False, $ok_at)"
 }
 
@@ -232,4 +232,122 @@ test_drill_reports_files_that_cannot_get_their_owner() {
     assert_eq "$RC" 1
     assert_file_contains "$SANDBOX/rout.log" "1 path(s) without their owner (not run as root"
   fi
+}
+
+test_drill_applies_the_same_checks_as_verify() {
+  backup_once
+  rm "$(SNAPS)/$(point)/native/app1/srv_app1/.owners"
+  drill --target guest:app1
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "native/app1/srv_app1 has no .owners manifest"
+}
+
+test_postgres_drill_copies_only_the_newest_dump() {
+  backup_once
+  local d; d="$(SNAPS)/$(point)/postgres/dbhost"
+  cp "$(find "$d" -name 'cluster_*.sql')" "$d/cluster_20000101-000000.sql"
+  drill --target postgres:dbhost
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/rout.log")"
+  assert_file_contains "$FAKE_LOG" "--include=/cluster_"
+  assert_file_lacks "$FAKE_LOG" "--include=/cluster_2000"
+}
+
+app1_copy() { echo "$(SNAPS)/$(point)/native/app1"; }
+
+test_verify_catches_a_lost_source_directory() {
+  backup_once
+  rm -rf "$(app1_copy)/srv_app1"
+  restore verify
+  assert_eq "$RC" 1 "$(cat "$SANDBOX/rout.log")"
+  assert_file_contains "$SANDBOX/rout.log" "native/app1/srv_app1 is recorded in SNAPSHOT.json and absent"
+  drill --target guest:app1
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "is recorded in SNAPSHOT.json and absent"
+}
+
+test_a_carried_copy_keeps_its_recorded_contents() {
+  backup_once
+  echo /srv/app1/ > "$SANDBOX/rsync-fail"
+  run_backup
+  rm "$SANDBOX/rsync-fail"
+  assert_eq "$(python3 -c 'import json,sys; t=json.load(open(sys.argv[1]))["targets"]["guest:app1"]; print(t["copy"], t["parts"])' \
+    "$(SNAPS)/$(point)/SNAPSHOT.json")" "carried ['srv_app1']"
+}
+
+test_verify_says_when_a_point_records_no_contents() {
+  backup_once
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p))
+for t in d["targets"].values(): t.pop("parts", None)
+json.dump(d, open(p, "w"))' "$(SNAPS)/$(point)/SNAPSHOT.json"
+  restore verify
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/rout.log")"
+  assert_file_contains "$SANDBOX/rout.log" "record no expected contents"
+}
+
+test_verify_rejects_empty_and_malformed_manifests() {
+  backup_once
+  local o; o="$(app1_copy)/srv_app1/.owners"
+  cp "$o" "$SANDBOX/owners.good"
+  : > "$o"
+  restore verify
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "srv_app1 .owners is empty"
+  { cat "$SANDBOX/owners.good"; echo "root|0|f|data.txt"; } > "$o"
+  restore verify
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "is malformed"
+}
+
+test_owner_paths_must_stay_inside_the_directory() {
+  backup_once
+  local d o bad; d="$(app1_copy)/srv_app1"; o="$d/.owners"
+  cp "$o" "$SANDBOX/owners.good"
+  mkdir -p "$SANDBOX/outside"; : > "$SANDBOX/outside/f"
+  ln -s "$SANDBOX/outside" "$d/link"
+  for bad in "../../x" "$SANDBOX/outside/f" "link/f" "link/."; do
+    { cat "$SANDBOX/owners.good"; echo "65534|65534|f|$bad"; } > "$o"
+    drill --target guest:app1
+    assert_eq "$RC" 1 "drill: $bad"
+    assert_file_contains "$SANDBOX/rout.log" "names a path outside the directory"
+    : > "$FAKE_LOG"
+    restore restore latest guest:app1 /srv/app1 --apply
+    assert_eq "$RC" 1 "restore: $bad"
+    assert_file_contains "$SANDBOX/rout.log" "names a path outside the directory"
+    assert_eq "$(wc -l < "$FAKE_LOG")" 0 "remote calls for $bad"
+  done
+  assert_eq "$(stat -c %u "$SANDBOX/outside/f")" "$(id -u)"
+  # A symlink that is itself listed is fine: it is never followed.
+  { cat "$SANDBOX/owners.good"; echo "$(id -u)|$(id -g)|l|link"; } > "$o"
+  restore verify
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/rout.log")"
+}
+
+test_owners_leaves_out_names_with_a_newline() {
+  local src="$SANDBOX/src" nl=$'\n'
+  mkdir -p "$src/sub" "$SANDBOX/dest"; : > "$src/sub/keep"; : > "$src/x${nl}0|0|f|sub"
+  ( eval "$(sed -n '/^capture_owners() {/,/^}/p' "$REPO_DIR/scripts/backup-app-data.sh")"
+    ssh_run() { bash -c "$3"; }
+    warn() { echo "$*"; }
+    LOG_FILE="$SANDBOX/cap.log"; capture_owners t - "$src" "$SANDBOX/dest" )
+  assert_eq "$(cut -d'|' -f3,4 "$SANDBOX/dest/.owners" | sort | tr '\n' ' ')" "d| d|sub f|sub/keep "
+}
+
+test_drill_does_not_follow_a_symlinked_volumes_directory() {
+  backup_once
+  mkdir -p "$SANDBOX/elsewhere/v"; echo "65534|65534|d|" > "$SANDBOX/elsewhere/v/.owners"
+  ln -s "$SANDBOX/elsewhere" "$(app1_copy)/volumes"
+  drill --target guest:app1
+  assert_eq "$RC" 1 "$(cat "$SANDBOX/rout.log")"
+  assert_file_contains "$SANDBOX/rout.log" "volumes/v is reached through a symlink"
+  assert_eq "$(stat -c %u "$SANDBOX/elsewhere/v")" "$(id -u)"
+}
+
+test_a_directory_source_named_like_sqlite_is_not_a_file() {
+  backup_once
+  local d; d="$(app1_copy)"
+  mkdir -p "$d/sqlite_data"
+  python3 -c 'import json,sys; p=sys.argv[1]; m=json.load(open(p)); m["targets"]["guest:app1"]["parts"].append("sqlite_data"); json.dump(m, open(p, "w"))' \
+    "$(SNAPS)/$(point)/SNAPSHOT.json"
+  restore verify
+  assert_file_lacks "$SANDBOX/rout.log" "sqlite_data is recorded"
 }

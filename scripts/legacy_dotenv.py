@@ -1,4 +1,7 @@
-"""dotenv(text) -> {KEY: value}: parse a .env file the way Docker Compose does.
+"""The .env parser the deploy used before template secrets became YAML, kept
+only for scripts/migrate-stack-secrets.py. Delete both once migrated.
+
+dotenv(text) -> {KEY: value}: parse a .env file the way Docker Compose does.
 
 Rules (Compose "env_file" format):
   - blank lines and lines starting with `#` are ignored;
@@ -14,10 +17,12 @@ Errors name the line number and key, never the value.
 
 import re
 
-from ansible.errors import AnsibleFilterError
-
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 ESC = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "$": "$"}
+
+
+class DotenvError(ValueError):
+    """Names the line and key, never a value."""
 
 
 def dotenv(text):
@@ -33,23 +38,23 @@ def dotenv(text):
         if line.startswith("export "):
             line = line[len("export "):].lstrip()
         if "=" not in line:
-            raise AnsibleFilterError(f"dotenv line {no}: expected KEY=value")
+            raise DotenvError(f"dotenv line {no}: expected KEY=value")
         key, rest = line.split("=", 1)
         key = key.strip()
         if not KEY.fullmatch(key):
-            raise AnsibleFilterError(f"dotenv line {no}: invalid key")
+            raise DotenvError(f"dotenv line {no}: invalid key")
         rest = rest.lstrip()
         if rest.startswith("'"):
             end = rest.find("'", 1)
             if end < 0:
-                raise AnsibleFilterError(f"dotenv line {no}: {key}: unterminated single quote")
+                raise DotenvError(f"dotenv line {no}: {key}: unterminated single quote")
             value, tail = rest[1:end], rest[end + 1:]
         elif rest.startswith('"'):
             buf, j, chunk = [], 1, rest
             while True:
                 if j >= len(chunk):
                     if i >= len(lines):
-                        raise AnsibleFilterError(f"dotenv line {no}: {key}: unterminated double quote")
+                        raise DotenvError(f"dotenv line {no}: {key}: unterminated double quote")
                     buf.append("\n")
                     chunk, j = lines[i], 0
                     i += 1
@@ -62,7 +67,7 @@ def dotenv(text):
                 if c == '"':
                     break
                 if c == "$":
-                    raise AnsibleFilterError(f"dotenv line {no}: {key}: interpolation is not supported; single-quote the value")
+                    raise DotenvError(f"dotenv line {no}: {key}: interpolation is not supported; single-quote the value")
                 buf.append(c)
                 j += 1
             value, tail = "".join(buf), chunk[j + 1:]
@@ -70,14 +75,9 @@ def dotenv(text):
             value = re.split(r"\s#", rest, maxsplit=1)[0].strip()
             tail = ""
             if "$" in value:
-                raise AnsibleFilterError(f"dotenv line {no}: {key}: interpolation is not supported; single-quote the value")
+                raise DotenvError(f"dotenv line {no}: {key}: interpolation is not supported; single-quote the value")
         tail = tail.strip()
         if tail and not tail.startswith("#"):
-            raise AnsibleFilterError(f"dotenv line {no}: {key}: unexpected text after the closing quote")
+            raise DotenvError(f"dotenv line {no}: {key}: unexpected text after the closing quote")
         out[key] = value
     return out
-
-
-class FilterModule:
-    def filters(self):
-        return {"dotenv": dotenv}

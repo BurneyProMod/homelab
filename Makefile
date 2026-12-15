@@ -1,4 +1,4 @@
-.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover backup-plan-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-ping ansible-health ansible-proxmox-update-check ansible-proxmox-update help
 
 help:
 	@echo "Available targets:"
@@ -6,8 +6,7 @@ help:
 	@echo "  make test           - offline regression tests (tests/, fake ssh/rsync/kubectl)"
 	@echo "  make validate-container - make validate + rules-test in the pinned test image"
 	@echo "  make integration-test   - k3s lease/quiesce and the Compose deploy role against throwaway k3s / Docker daemons"
-	@echo "  make inventory-lint - validate YAML syntax"
-	@echo "  make backup-plan-check - the backup plan reads cleanly from inventory/"
+	@echo "  make inventory-lint - inventory YAML, Ansible inventory and backup plan"
 	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
 	@echo "  make deploy-stacks HOST=x [STACK=a,b] - deploy Compose stacks to one host"
 	@echo "  make stack-recover HOST=x STACK=s - restore a stack whose rollback was not verified"
@@ -17,7 +16,6 @@ help:
 	@echo "  make ansible-ping   - check SSH reachability of every host"
 	@echo "  make ansible-health - read-only health report for Linux hosts"
 	@echo "  make ansible-deps   - create iac/ansible/.venv and install pinned collections"
-	@echo "  make ansible-proxmox-ping         - check every running Proxmox guest"
 	@echo "  make ansible-proxmox-update-check - preview Proxmox guest updates"
 	@echo "  make ansible-proxmox-update      - apply Proxmox guest updates (apt only; image"
 	@echo "      pulls are opt-in: -e proxmox_guest_update_compose_pull=true on the playbook)"
@@ -27,11 +25,8 @@ help:
 	@echo "  make ansible-proxmox-vzdump-check - preview vzdump.conf changes on Proxmox nodes"
 	@echo "  make ansible-proxmox-vzdump      - apply vzdump.conf on Proxmox nodes"
 
-validate: inventory-lint ansible-proxmox-inventory-lint backup-plan-check lint policy test
+validate: inventory-lint lint policy test
 	@echo "Validation complete."
-
-backup-plan-check:
-	python3 scripts/backup_plan.py check
 
 audit:
 	bash scripts/audit/collect.sh
@@ -95,8 +90,7 @@ stack-recover:
 
 inventory-lint:
 	python3 scripts/validate-inventory.py
-
-ansible-proxmox-inventory-lint:
+	python3 scripts/backup_plan.py check
 	python3 -m py_compile iac/ansible/inventory/homelab.py
 	python3 scripts/check-ansible-inventory.py
 
@@ -110,11 +104,6 @@ ansible-deps:
 	cd iac/ansible && python3 -m venv .venv
 	cd iac/ansible && .venv/bin/python -m pip install -r requirements.txt
 	cd iac/ansible && .venv/bin/ansible-galaxy collection install -r requirements.yml -p collections
-
-ansible-proxmox-deps: ansible-deps
-
-ansible-proxmox-ping:
-	cd iac/ansible && .venv/bin/ansible proxmox_guests_running -m ansible.builtin.ping
 
 ansible-proxmox-update-check:
 	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox.yml --check
