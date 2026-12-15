@@ -160,63 +160,39 @@ dir_slug() { echo "$1" | sed -e 's#^/##' -e 's#/#_#g'; }
 
 # ── Plan (source of truth: inventory/, through scripts/backup_plan.py) ─────────
 # One planner call per list; any inventory problem fails the planner, and so
-# the whole run, before anything is touched. Lines are tab-separated with no
-# empty field ("-" for none), so `IFS=$'\t' read` keeps every field in place.
-plan() { # var kind
-  local __out
+# the whole run, before anything is touched. Each list keeps the planner's own
+# lines: fields are tab-separated and never empty ("-" for none), so
+# `IFS=$'\t' read` keeps every field in place. A line with the wrong number of
+# fields, or an empty one, aborts the run rather than shifting what follows.
+plan() { # array kind fields
+  local __out __bad
   if ! __out="$(python3 "$REPO_DIR/scripts/backup_plan.py" "$2")"; then
     log "ERROR: the backup plan ($2) could not be read from the inventory. Aborting."
     exit 1
   fi
-  printf -v "$1" '%s' "$__out"
+  __bad="$(awk -F'\t' -v n="$3" '$0 != "" { bad = NF != n; for (i = 1; i <= NF; i++) if ($i == "") bad = 1; if (bad) print }' <<< "$__out")"
+  if [ -n "$__bad" ]; then
+    log "ERROR: malformed line in the backup plan ($2): $(head -1 <<< "$__bad"). Aborting."
+    exit 1
+  fi
+  mapfile -t "$1" < <(sed '/^$/d' <<< "$__out")
 }
 load_plan() {
-  plan GUEST_LINES guests
-  plan PG_LINES postgres
-  plan STANDALONE_LINES standalone
-  plan K3S_LINES k3s
-  plan EXPECTED_LINES targets
+  plan GUESTS guests 6           # label ip type jump pause sources
+  plan STANDALONE standalone 6   # label ip ssh_user type jump sources
+  plan PG_TARGETS postgres 6     # label ip container user scope database
+  plan K3S_NODES k3s 2           # name ip
+  plan EXPECTED targets 1        # kind:label
 
-  # GUESTS entries: label|target|jump|type|pause(comma sep or -)|source-dirs(space sep)
-  # type: docker = compose project dirs + named volumes; native = data dirs only
-  # jump: "-" or "root@192.168.1.40" (caddy LXC 101 bridges to the 10.30.0.0/24 media VLAN)
-  GUESTS=()
-  while IFS=$'\t' read -r blabel ip btype bjump bpause sources; do
-    [ -n "$blabel" ] || continue
-    GUESTS+=("$blabel|root@$ip|$bjump|$btype|$bpause|$sources")
-  done <<< "$GUEST_LINES"
-
-  # PG_TARGETS entries: label|target|container|user|scope|database
-  PG_TARGETS=()
-  while IFS=$'\t' read -r blabel ip container user scope database; do
-    [ -n "$blabel" ] || continue
-    PG_TARGETS+=("$blabel|root@$ip|$container|$user|$scope|$database")
-  done <<< "$PG_LINES"
-
-  # STANDALONE entries: label|target|ssh_user|jump|type|sources
-  STANDALONE=()
-  while IFS=$'\t' read -r blabel ip ssh_user btype bjump sources; do
-    [ -n "$blabel" ] || continue
-    STANDALONE+=("$blabel|$ssh_user@$ip|$ssh_user|$bjump|$btype|$sources")
-  done <<< "$STANDALONE_LINES"
-
-  # K3S_NODES entries: name|npburney@ip (running guests with role k3s)
-  K3S_NODES=()
-  while IFS=$'\t' read -r name ip; do
-    [ -n "$name" ] || continue
-    K3S_NODES+=("$name|npburney@$ip")
-  done <<< "$K3S_LINES"
-
-  # What was parsed must be exactly the planner's own target list: a line lost
-  # or split while reading the lists above aborts the run here.
+  # The lists must cover exactly the planner's own target list.
   local discovered expected
   discovered="$( {
-    for e in "${GUESTS[@]}"; do echo "guest:${e%%|*}"; done
-    for e in "${STANDALONE[@]}"; do echo "standalone:${e%%|*}"; done
-    for e in "${PG_TARGETS[@]}"; do echo "postgres:${e%%|*}"; done
-    for e in "${K3S_NODES[@]}"; do echo "k3s:${e%%|*}"; done
+    for e in "${GUESTS[@]}"; do echo "guest:${e%%$'\t'*}"; done
+    for e in "${STANDALONE[@]}"; do echo "standalone:${e%%$'\t'*}"; done
+    for e in "${PG_TARGETS[@]}"; do echo "postgres:${e%%$'\t'*}"; done
+    for e in "${K3S_NODES[@]}"; do echo "k3s:${e%%$'\t'*}"; done
   } | LC_ALL=C sort)"
-  expected="$(sed '/^$/d' <<< "$EXPECTED_LINES" | LC_ALL=C sort)"
+  expected="$(printf '%s\n' "${EXPECTED[@]}" | sed '/^$/d' | LC_ALL=C sort)"
   if [ -z "$expected" ]; then
     log "ERROR: the backup plan has no targets. Aborting."
     exit 1
@@ -258,7 +234,7 @@ k3s_tool() { # [options] command [holder]; output goes to the log
 k3s_connect() {
   local node
   for node in "${K3S_NODES[@]}"; do
-    K3S_CTL="${node#*|}"
+    K3S_CTL="npburney@${node#*$'\t'}"
     k3s_tool ready && return 0
   done
   K3S_CTL=""
@@ -363,7 +339,7 @@ remote_compose_file() { # target jump srcdir
 pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
   local label="$1" e
   for e in "${PG_TARGETS[@]}"; do
-    [ "${e%%|*}" = "$label" ] && return 0
+    [ "${e%%$'\t'*}" = "$label" ] && return 0
   done
   return 1
 }
@@ -377,7 +353,8 @@ pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
 # backup_guests: one target per guest: quiesce, copy, restart.
 backup_guests() {
   for entry in "${GUESTS[@]}"; do
-    IFS='|' read -r label target jump type pause sources <<< "$entry"
+    IFS=$'\t' read -r label ip type jump pause sources <<< "$entry"
+    target="root@$ip"
     base="$BACKUP_ROOT/$type/$label"
     begin_target "guest:$label" "$target:$sources" "$type/$label"
     set_artifact "$base"
@@ -463,7 +440,8 @@ backup_guests() {
 # backup_standalone: one target per standalone host; nothing is stopped.
 backup_standalone() {
   for entry in "${STANDALONE[@]}"; do
-    IFS='|' read -r label target ssh_user jump type sources <<< "$entry"
+    IFS=$'\t' read -r label ip ssh_user type jump sources <<< "$entry"
+    target="$ssh_user@$ip"
     base="$BACKUP_ROOT/$type/$label"
     begin_target "standalone:$label" "$target:$sources" "$type/$label"
     set_artifact "$base"
@@ -514,7 +492,8 @@ PG_KEEP=7
 # backup_postgres: one verified dump per Postgres target.
 backup_postgres() {
   for entry in "${PG_TARGETS[@]}"; do
-    IFS='|' read -r label target container user scope database <<< "$entry"
+    IFS=$'\t' read -r label ip container user scope database <<< "$entry"
+    target="root@$ip"
     jump="-"   # all pg guests are on the LAN (no jump needed)
     begin_target "postgres:$label" "$target:docker:$container" "postgres/$label"
     log "== $label: postgres $scope dump from $container =="
@@ -568,7 +547,8 @@ backup_k3s() {
     fi
 
     for entry in "${K3S_NODES[@]}"; do
-      IFS='|' read -r label target <<< "$entry"
+      IFS=$'\t' read -r label ip <<< "$entry"
+      target="npburney@$ip"
       dest="$BACKUP_ROOT/k8s/$label"
       begin_target "k3s:$label" "$target:/var/lib/rancher/k3s/storage" "k8s/$label"
       set_artifact "$dest"
