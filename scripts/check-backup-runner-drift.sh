@@ -26,40 +26,6 @@ lxc_run() {
 # Compared with the committed HEAD: deploy-backup-runner.sh ships commits,
 # never the working tree.
 HEAD_SHA="$(git rev-parse HEAD)"
-check_file() {
-  local rel="$1"
-  local local_path="$HEAD_TREE/$rel"
-  local remote_path="$TARGET_DIR/$rel"
-
-  # ROOT is unset on the runner; tests point it at a sandbox tree.
-  local rc=0 tmp
-  lxc_run "test -f \${ROOT:-}$remote_path" || rc=$?
-  if [ "$rc" -eq 1 ]; then
-    echo "DRIFT: $rel missing on LXC $LXC_ID ($remote_path)"
-    DRIFT=1
-    return
-  elif [ "$rc" -ne 0 ]; then
-    echo "ERROR: cannot check $rel on LXC $LXC_ID (exit $rc)"
-    ERROR=1
-    return
-  fi
-
-  tmp="$(mktemp)"
-  if ! lxc_run "cat \${ROOT:-}$remote_path" > "$tmp"; then
-    echo "ERROR: cannot read $rel on LXC $LXC_ID"
-    ERROR=1
-    rm -f "$tmp"
-    return
-  fi
-  if ! diff -q "$local_path" "$tmp" >/dev/null 2>&1; then
-    echo "DRIFT: $rel differs on LXC $LXC_ID"
-    diff -u "$local_path" "$tmp" || true
-    DRIFT=1
-  else
-    echo "OK: $rel on LXC $LXC_ID"
-  fi
-  rm -f "$tmp"
-}
 
 echo "== Checking LXC $LXC_ID backup runner =="
 
@@ -73,14 +39,38 @@ else
   echo "OK: LXC $LXC_ID runs HEAD ($HEAD_SHA)"
 fi
 
-# Compare the runner code and inventory. These files contain no secrets.
+# Every shipped file against a checksum list made here from HEAD, the trusted
+# side: one listing from the runner instead of a round trip per file. Files the
+# runner has beyond these are not reported.
 HEAD_TREE="$(mktemp -d)"
 trap 'rm -rf "$HEAD_TREE"' EXIT
 SHIPPED=(scripts inventory/hosts.yml inventory/backup.yml)   # as deploy-backup-runner.sh ships them
 git archive --format=tar HEAD -- "${SHIPPED[@]}" | tar -x -C "$HEAD_TREE"
-while read -r rel; do
-  check_file "$rel"
-done < <(git ls-tree -r --name-only HEAD -- "${SHIPPED[@]}")
+mapfile -t files < <(git ls-tree -r --name-only HEAD -- "${SHIPPED[@]}")
+expected="$(cd "$HEAD_TREE" && sha256sum -- "${files[@]}")"
+# ROOT is unset on the runner; tests point it at a sandbox tree.
+if ! actual="$(lxc_run "command -v sha256sum >/dev/null || exit 3; cd \${ROOT:-}$TARGET_DIR 2>/dev/null || exit 0; sha256sum -- ${files[*]@Q} 2>/dev/null; true")"; then
+  echo "ERROR: cannot checksum the release on LXC $LXC_ID"
+  ERROR=1
+else
+  declare -A have=()
+  while read -r sum rel; do [ -z "$rel" ] || have["$rel"]="$sum"; done <<< "$actual"
+  bad=0
+  while read -r sum rel; do
+    if [ -z "${have[$rel]:-}" ]; then
+      echo "DRIFT: $rel missing or unreadable on LXC $LXC_ID ($TARGET_DIR/$rel)"
+      bad=1
+    elif [ "${have[$rel]}" != "$sum" ]; then
+      echo "DRIFT: $rel differs on LXC $LXC_ID"
+      bad=1
+    fi
+  done <<< "$expected"
+  if [ "$bad" -eq 0 ]; then
+    echo "OK: ${#files[@]} files on LXC $LXC_ID match HEAD"
+  else
+    DRIFT=1
+  fi
+fi
 
 # Cron must use the local copy at the configured schedule and must not use the
 # NAS mirror.
