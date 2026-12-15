@@ -66,6 +66,32 @@ test_runner_unreachable_is_2() {
   assert_file_contains "$SANDBOX/d.log" "ERROR: cannot read the crontab on LXC 115"
 }
 
+runner_tree() { # a runner whose release and crontab equal HEAD
+  local cur="$SANDBOX/lxc/115/opt/homelab/current"
+  mkdir -p "$cur"
+  git -C "$REPO_DIR" archive --format=tar HEAD -- scripts inventory/hosts.yml inventory/backup.yml | tar -x -C "$cur"
+  git -C "$REPO_DIR" rev-parse HEAD > "$cur/REVISION"
+  chmod -R go-w "$cur"
+}
+
+test_runner_reports_changed_missing_and_writable_files() {
+  git -C "$REPO_DIR" rev-parse HEAD >/dev/null 2>&1 || return 0
+  runner_tree; export JOBS_OWNER; JOBS_OWNER="$(id -un)"
+  runner_drift
+  assert_file_contains "$SANDBOX/d.log" "files on LXC 115 match HEAD"
+  assert_file_contains "$SANDBOX/d.log" "OK: release owned by root"
+  local cur="$SANDBOX/lxc/115/opt/homelab/current"
+  echo "# edited live" >> "$cur/scripts/backup-app-data.sh"
+  rm "$cur/scripts/restore_checks.py"
+  chmod g+w "$cur/scripts/lib-paths.sh"
+  runner_drift
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: scripts/backup-app-data.sh differs on LXC 115"
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: scripts/restore_checks.py missing or unreadable on LXC 115"
+  assert_file_contains "$SANDBOX/d.log" "writable by others"
+  assert_file_contains "$SANDBOX/d.log" "scripts/lib-paths.sh"
+}
+
 test_audit_compare_crash_is_2_not_drift() {
   mkdir -p "$SANDBOX/raw"   # evidence missing: compare.py cannot read it
   RC=0; python3 "$REPO_DIR/scripts/audit/compare.py" "$SANDBOX/raw" > "$SANDBOX/c.log" 2>&1 || RC=$?
