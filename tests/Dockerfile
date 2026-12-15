@@ -16,7 +16,7 @@ ARG KUBECTL_SHA256=123d8c8844f46b1244c547fffb3c17180c0c26dac9890589fe7e677632987
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      bash ca-certificates coreutils curl findutils gawk git grep make \
+      bash ca-certificates coreutils curl findutils gawk git gnupg grep make \
       python3 python3-venv python3-yaml rsync sed util-linux procps \
  && rm -rf /var/lib/apt/lists/*
 

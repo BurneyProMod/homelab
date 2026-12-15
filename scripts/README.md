@@ -18,6 +18,7 @@ not check; see [docs/operator-reference.md](../docs/operator-reference.md).
 | `k3s_maintenance.py` | Quiesce/restore k3s workloads for a backup; the cluster maintenance lease (used by `backup-app-data.sh`, `deploy-k8s.sh`) |
 | `deploy-burndev-jobs.sh`, `lib/release.sh` | Install burndev's root jobs (and the runner's code) as root-owned releases |
 | `backup-burndev-config.sh` | burndev config backup (root cron) |
+| `backup-secrets.sh` | Encrypted copy of burndev's secrets (called by the config backup) |
 | `backup-metrics.sh` | Backup freshness → node-exporter textfile (root cron, 5 min) |
 | `check-backup-freshness.py` | vzdump freshness (`make backup-check`) |
 | `deploy-caddy.sh`, `check-caddy-drift.sh` | Edge Caddy pair |

@@ -14,7 +14,7 @@ files=("$@")
 # Preflight: a missing tool would make tests fail (or pass) for the wrong
 # reason, so stop before running anything. Exit 2: could not test.
 missing=()
-for t in bash python3 git awk sed grep md5sum mktemp xargs flock timeout find tar sha256sum; do
+for t in bash python3 git awk sed grep md5sum mktemp xargs flock timeout find tar sha256sum gpg; do
   command -v "$t" >/dev/null || missing+=("$t")
 done
 python3 -c 'import yaml' 2>/dev/null || missing+=("python3-yaml")
