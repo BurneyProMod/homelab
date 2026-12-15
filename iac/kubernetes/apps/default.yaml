@@ -1,0 +1,618 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: changedetection
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: changedetection
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: changedetection
+    spec:
+      containers:
+      - env:
+        - name: BASE_URL
+          value: https://changedetection.burney.network
+        - name: PLAYWRIGHT_DRIVER_URL
+          value: ws://changedetection-browser:3000
+        - name: USE_X_SETTINGS
+          value: '1'
+        - name: TZ
+          value: America/Chicago
+        - name: SOCKETIO_LOGGING
+          value: 'True'
+        - name: ENGINEIO_LOGGING
+          value: 'True'
+        image: ghcr.io/dgtlmoon/changedetection.io:0.55.8
+        imagePullPolicy: Always
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: 5000
+          timeoutSeconds: 5
+        name: changedetection
+        ports:
+        - containerPort: 5000
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 5000
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: '1'
+            memory: 2Gi
+          requests:
+            cpu: 50m
+            memory: 128Mi
+        volumeMounts:
+        - mountPath: /datastore
+          name: data
+      securityContext: {}
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: changedetection-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: changedetection-browser
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: changedetection-browser
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: changedetection-browser
+    spec:
+      containers:
+      - env:
+        - name: SCREEN_WIDTH
+          value: '1920'
+        - name: SCREEN_HEIGHT
+          value: '1080'
+        - name: SCREEN_DEPTH
+          value: '16'
+        - name: MAX_CONCURRENT_CHROME_PROCESSES
+          value: '4'
+        image: dgtlmoon/sockpuppetbrowser:0.0.3
+        imagePullPolicy: Always
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 15
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: 3000
+          timeoutSeconds: 5
+        name: browser
+        ports:
+        - containerPort: 3000
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: 3000
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: 500m
+            memory: 1Gi
+          requests:
+            cpu: 50m
+            memory: 256Mi
+        securityContext:
+          capabilities:
+            add:
+            - SYS_ADMIN
+      securityContext: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homarr
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: homarr
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: homarr
+    spec:
+      containers:
+      - envFrom:
+        - configMapRef:
+            name: homarr-config
+        - secretRef:
+            name: homarr-secret
+        image: ghcr.io/homarr-labs/homarr:v2.6.0
+        imagePullPolicy: Always
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: 7575
+          timeoutSeconds: 5
+        name: homarr
+        ports:
+        - containerPort: 7575
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 7575
+            scheme: HTTP
+          initialDelaySeconds: 15
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: '1'
+            memory: 1536Mi
+          requests:
+            cpu: 100m
+            memory: 384Mi
+        volumeMounts:
+        - mountPath: /appdata
+          name: data
+      securityContext: {}
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: homarr-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homebox
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: homebox
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: homebox
+    spec:
+      containers:
+      - envFrom:
+        - secretRef:
+            name: homebox-secret
+        image: ghcr.io/sysadminsmedia/homebox@sha256:835c1075b94a33529714e9ae724f8b4dae9b6f323d469f6413ecdca03971bf7a
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: 7745
+          timeoutSeconds: 5
+        name: homebox
+        ports:
+        - containerPort: 7745
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 7745
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 50m
+            memory: 128Mi
+        volumeMounts:
+        - mountPath: /data
+          name: data
+      securityContext: {}
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: homebox-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manyfold
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: manyfold
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: manyfold
+    spec:
+      containers:
+      - env:
+        - name: PUID
+          value: '1000'
+        - name: PGID
+          value: '1000'
+        - name: SECRET_KEY_BASE
+          valueFrom:
+            secretKeyRef:
+              key: SECRET_KEY_BASE
+              name: manyfold-secret
+        - name: REDIS_URL
+          value: redis://manyfold-redis:6379/1
+        - name: DATABASE_ADAPTER
+          value: sqlite3
+        - name: DATABASE_NAME
+          value: /config/manyfold.sqlite3
+        image: docker.io/manyfold3d/manyfold:0.150.0
+        imagePullPolicy: Always
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 120
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: 3214
+          timeoutSeconds: 5
+        name: manyfold
+        ports:
+        - containerPort: 3214
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /health
+            port: 3214
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: '1'
+            memory: 2Gi
+          requests:
+            cpu: 100m
+            memory: 1Gi
+        volumeMounts:
+        - mountPath: /config
+          name: config
+        - mountPath: /models
+          name: data
+          subPath: models
+        - mountPath: /usr/src/app/plugins
+          name: data
+          subPath: plugins
+      initContainers:
+      - command:
+        - sh
+        - -c
+        - chmod 0775 /config /models /usr/src/app/plugins
+        image: busybox:1.36
+        imagePullPolicy: IfNotPresent
+        name: chmod-data
+        resources: {}
+        securityContext:
+          runAsUser: 0
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /config
+          name: config
+        - mountPath: /models
+          name: data
+          subPath: models
+        - mountPath: /usr/src/app/plugins
+          name: data
+          subPath: plugins
+      securityContext:
+        fsGroup: 1000
+      volumes:
+      - name: config
+        persistentVolumeClaim:
+          claimName: manyfold-config
+      - name: data
+        persistentVolumeClaim:
+          claimName: manyfold-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: manyfold-redis
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: manyfold-redis
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: manyfold-redis
+    spec:
+      containers:
+      - command:
+        - redis-server
+        - --save
+        - '60'
+        - '1'
+        - --appendonly
+        - 'no'
+        image: redis:7
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+          failureThreshold: 3
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 5
+        name: redis
+        ports:
+        - containerPort: 6379
+          protocol: TCP
+        readinessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+          failureThreshold: 3
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: 250m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+      securityContext: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: changedetection-browser
+  namespace: default
+spec:
+  ports:
+  - port: 3000
+    protocol: TCP
+    targetPort: 3000
+  selector:
+    app: changedetection-browser
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: changedetection-svc
+  namespace: default
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - nodePort: 30088
+    port: 80
+    protocol: TCP
+    targetPort: 5000
+  selector:
+    app: changedetection
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homarr-svc
+  namespace: default
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - nodePort: 30085
+    port: 80
+    protocol: TCP
+    targetPort: 7575
+  selector:
+    app: homarr
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homebox-svc
+  namespace: default
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - nodePort: 30086
+    port: 80
+    protocol: TCP
+    targetPort: 7745
+  selector:
+    app: homebox
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: manyfold-redis
+  namespace: default
+spec:
+  ports:
+  - port: 6379
+    protocol: TCP
+    targetPort: 6379
+  selector:
+    app: manyfold-redis
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: manyfold-svc
+  namespace: default
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - nodePort: 30087
+    port: 80
+    protocol: TCP
+    targetPort: 3214
+  selector:
+    app: manyfold
+  type: NodePort
+---
+apiVersion: v1
+data:
+  AUTH_LOGOUT_REDIRECT_URL: https://auth.burney.network/application/o/homarr/end-session/
+  AUTH_OIDC_AUTO_LOGIN: 'true'
+  AUTH_OIDC_CLIENT_ID: homarr
+  AUTH_OIDC_CLIENT_NAME: Authentik
+  AUTH_OIDC_GROUPS_ATTRIBUTE: groups
+  AUTH_OIDC_ISSUER: https://auth.burney.network/application/o/homarr/
+  AUTH_OIDC_SCOPE_OVERWRITE: openid email profile groups
+  AUTH_OIDC_URI: https://auth.burney.network/application/o/authorize/
+  AUTH_PROVIDERS: oidc
+  BASE_URL: https://homarr.burney.network
+  NEXTAUTH_URL: https://homarr.burney.network
+kind: ConfigMap
+metadata:
+  name: homarr-config
+  namespace: default
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: changedetection-data
+  namespace: default
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-path
+  volumeMode: Filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: homarr-data
+  namespace: default
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+  storageClassName: local-path
+  volumeMode: Filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: homebox-data
+  namespace: default
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+  storageClassName: local-path
+  volumeMode: Filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: manyfold-config
+  namespace: default
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: local-path
+  volumeMode: Filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: manyfold-data
+  namespace: default
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: ''
+  volumeMode: Filesystem
+  volumeName: manyfold-data

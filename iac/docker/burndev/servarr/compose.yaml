@@ -1,0 +1,160 @@
+# servarr stack on burndev — replaces pve-core LXCs 201-205 (sonarr, radarr,
+# lidarr, prowlarr, qbit). Media lives on local disk (/data/pool/burntv), so
+# no NFS hop. App data under /opt/docker/servarr/<app>/config was copied from
+# the LXCs on 2026-10-17; the previous burndev copy is in
+# /opt/docker/servarr/_pre-lxc-migration-20261017.
+#
+# Paths are absolute so the stack always uses the real app data, whichever
+# copy of this file it is started from. Run it from /opt/docker/servarr.
+#
+# Tracking develop/latest: an image update can migrate the DBs one way. Snapshot
+# /opt/docker/servarr before pulling (pre-upgrade snapshot from 2026-10-18:
+# /opt/docker/servarr-snapshot-20261018-pre-upgrade.tar.zst).
+# Secrets (WireGuard, flaresolverr options) are in /opt/docker/servarr/.env (chmod 600).
+
+name: servarr
+
+x-arr-env: &arr-env
+  PUID: "1000"
+  PGID: "1000"
+  UMASK: "002"
+  TZ: America/Chicago
+
+services:
+  sonarr:
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8989/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: lscr.io/linuxserver/sonarr:develop
+    container_name: sonarr
+    environment: *arr-env
+    volumes:
+      - /opt/docker/servarr/sonarr/config:/config
+      # One mount for media + torrents so hardlinks/atomic moves work.
+      # Same /data layout as the LXCs (root folders: /data/media/{tv,anime}).
+      - /data/pool/burntv:/data
+    ports:
+      - "8989:8989"
+    restart: unless-stopped
+
+  radarr:
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:7878/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: lscr.io/linuxserver/radarr:develop
+    container_name: radarr
+    environment: *arr-env
+    volumes:
+      - /opt/docker/servarr/radarr/config:/config
+      - /data/pool/burntv:/data
+    ports:
+      - "7878:7878"
+    restart: unless-stopped
+
+  lidarr:
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8686/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: lscr.io/linuxserver/lidarr:develop
+    container_name: lidarr
+    environment: *arr-env
+    volumes:
+      - /opt/docker/servarr/lidarr/config:/config
+      - /data/pool/burntv:/data
+    ports:
+      - "8686:8686"
+    restart: unless-stopped
+
+  prowlarr:
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9696/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    environment: *arr-env
+    volumes:
+      - /opt/docker/servarr/prowlarr/config:/config
+    ports:
+      - "9696:9696"
+    restart: unless-stopped
+
+  flaresolverr:
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8191/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - LOG_HTML=${LOG_HTML:-false}
+      - CAPTCHA_SOLVER=${CAPTCHA_SOLVER:-none}
+      - TZ=America/Chicago
+    ports:
+      - "8191:8191"
+    restart: unless-stopped
+
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      - "8889:8889"           # qBittorrent web UI
+      - "32239:32239/tcp"     # qBittorrent torrenting
+      - "32239:32239/udp"
+    volumes:
+      - /opt/docker/servarr/gluetun:/gluetun
+    environment:
+      - VPN_SERVICE_PROVIDER=airvpn
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY:?set in .env}
+      - WIREGUARD_PRESHARED_KEY=${WIREGUARD_PRESHARED_KEY:?set in .env}
+      - WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES:?set in .env}
+      - SERVER_COUNTRIES=United States
+      - FIREWALL_VPN_INPUT_PORTS=8889
+    restart: unless-stopped
+
+  qbittorrent:
+    # tun0 vanishes from this namespace if gluetun restarts; going unhealthy
+    # makes autoheal restart qBittorrent back into gluetun's new namespace.
+    healthcheck:
+      test: ["CMD-SHELL", "[ -e /sys/class/net/tun0 ] && curl -fsS -o /dev/null http://127.0.0.1:8889/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Chicago
+      - WEBUI_PORT=8889
+      - TORRENTING_PORT=32239
+    volumes:
+      - /opt/docker/servarr/qbittorrent/config:/config
+      # qBittorrent saves to /downloads; the arrs map it back to
+      # /data/torrents via their Remote Path Mapping.
+      - /data/pool/burntv/torrents:/downloads
+    network_mode: service:gluetun
+    restart: unless-stopped

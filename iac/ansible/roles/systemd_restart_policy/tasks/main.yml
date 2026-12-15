@@ -1,0 +1,47 @@
+---
+- name: Unit present on this host
+  ansible.builtin.command:
+    cmd: systemctl cat {{ item | quote }}.service
+  loop: "{{ systemd_restart_units }}"
+  register: _units
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Drop-in directory
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item.item }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ _units.results | selectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Restart-on-failure drop-in
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.item }}.service.d/homelab-restart.conf"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by iac/ansible/roles/systemd_restart_policy.
+      [Unit]
+      StartLimitIntervalSec={{ systemd_restart_interval_sec }}
+      StartLimitBurst={{ systemd_restart_burst }}
+
+      [Service]
+      Restart=on-failure
+      RestartSec={{ systemd_restart_sec }}
+  loop: "{{ _units.results | selectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  notify: Reload systemd
+
+- name: Report units listed but not installed
+  ansible.builtin.debug:
+    msg: "{{ item.item }}.service not found on {{ inventory_hostname }}"
+  loop: "{{ _units.results | rejectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item }}"

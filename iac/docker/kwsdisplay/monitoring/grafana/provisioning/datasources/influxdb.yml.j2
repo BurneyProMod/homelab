@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: Scrutiny InfluxDB
+    uid: scrutiny-influx
+    type: influxdb
+    access: proxy
+    url: http://192.168.1.69:8086
+    jsonData:
+      version: Flux
+      organization: scrutiny
+      defaultBucket: metrics
+      timeInterval: 6h
+    secureJsonData:
+      token: {{ stack_secrets.INFLUXDB_TOKEN }}
+    editable: false

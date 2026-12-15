@@ -1,0 +1,82 @@
+---
+# Preflight: refuse to update a guest unless it has a vzdump backup newer than
+# proxmox_update_backup_max_age_hours, checked against the cluster itself
+# (scripts/check-backup-freshness.py), not the monitoring stack. Only the
+# guests selected for this run (after --limit) are checked. To override for
+# one run: -e proxmox_update_require_fresh_backup=false
+- name: Preflight - require recent backups of the guests being updated
+  hosts: proxmox_guests_running
+  gather_facts: false
+  vars:
+    proxmox_update_require_fresh_backup: true
+    proxmox_update_backup_max_age_hours: 28
+  tasks:
+    - name: Check backup freshness of the selected guests
+      ansible.builtin.command:
+        argv: >-
+          {{ ['python3', playbook_dir ~ '/../../../scripts/check-backup-freshness.py',
+              '--ssh', ansible_admin_user ~ '@' ~ proxmox_node_address,
+              '--ssh-opt=-i', '--ssh-opt=' ~ ansible_admin_key,
+              '--max-age-hours', proxmox_update_backup_max_age_hours | string]
+             + (ansible_play_hosts | map('extract', hostvars, 'proxmox_vmid')
+                | map('string') | map('regex_replace', '^', '--vmid=') | list) }}
+      delegate_to: localhost
+      run_once: true
+      register: backup_freshness
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: proxmox_update_require_fresh_backup | bool
+
+    - name: Show backup freshness
+      ansible.builtin.debug:
+        msg: "{{ backup_freshness.stdout_lines }}"
+      run_once: true
+      when: backup_freshness.stdout_lines is defined
+
+    - name: Stop if any selected guest lacks a recent backup
+      ansible.builtin.assert:
+        that: backup_freshness.rc == 0
+        fail_msg: >-
+          {{ 'Cannot query the cluster for backups' if backup_freshness.rc == 2
+             else 'Some guests have no backup newer than ' ~ proxmox_update_backup_max_age_hours ~ 'h' }}.
+          {{ backup_freshness.stderr | default('') }} Back them up first, or pass
+          -e proxmox_update_require_fresh_backup=false to override.
+        quiet: true
+      run_once: true
+      when: proxmox_update_require_fresh_backup | bool
+      # any_errors_fatal stops the update plays below when this fails.
+  any_errors_fatal: true
+
+- name: Update running Proxmox LXCs
+  hosts: proxmox_lxcs_running
+  gather_facts: true
+  gather_subset:
+    - "!devices"
+  serial: 1
+  roles:
+    - proxmox_guest_update
+
+# k3s servers (detected by an active k3s service) are cordoned and drained
+# before their update and returned to service after it, one node at a time;
+# see roles/k3s_node_maintenance. serial: 1 is required for etcd quorum.
+- name: Update running Proxmox VMs
+  hosts: proxmox_vms_running
+  gather_facts: true
+  gather_subset:
+    - "!devices"
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Drain k3s node
+      ansible.builtin.include_role:
+        name: k3s_node_maintenance
+        tasks_from: drain
+  roles:
+    - proxmox_guest_update
+  post_tasks:
+    - name: Return k3s node to service
+      ansible.builtin.include_role:
+        name: k3s_node_maintenance
+        tasks_from: restore

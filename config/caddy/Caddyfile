@@ -266,10 +266,10 @@ sonarr.burney.network {
 		# API keys bypass SSO (Homarr widgets, agents)
 		@api path /api /api/*
 		handle @api {
-			reverse_proxy 10.30.0.11:8989
+			reverse_proxy 192.168.1.50:8989
 		}
 		handle {
-			import forward_auth 10.30.0.11:8989
+			import forward_auth 192.168.1.50:8989
 		}
 	}
 	handle {
@@ -284,10 +284,10 @@ radarr.burney.network {
 		# API keys bypass SSO (Homarr widgets, agents)
 		@api path /api /api/*
 		handle @api {
-			reverse_proxy 10.30.0.12:7878
+			reverse_proxy 192.168.1.50:7878
 		}
 		handle {
-			import forward_auth 10.30.0.12:7878
+			import forward_auth 192.168.1.50:7878
 		}
 	}
 	handle {
@@ -302,10 +302,10 @@ lidarr.burney.network {
 		# API keys bypass SSO (Homarr widgets, agents)
 		@api path /api /api/*
 		handle @api {
-			reverse_proxy 10.30.0.13:8686
+			reverse_proxy 192.168.1.50:8686
 		}
 		handle {
-			import forward_auth 10.30.0.13:8686
+			import forward_auth 192.168.1.50:8686
 		}
 	}
 	handle {
@@ -320,10 +320,10 @@ prowlarr.burney.network {
 		# API keys bypass SSO (Homarr widgets, agents)
 		@api path /api /api/*
 		handle @api {
-			reverse_proxy 10.30.0.14:9696
+			reverse_proxy 192.168.1.50:9696
 		}
 		handle {
-			import forward_auth 10.30.0.14:9696
+			import forward_auth 192.168.1.50:9696
 		}
 	}
 	handle {
@@ -333,12 +333,12 @@ prowlarr.burney.network {
 
 jellyfin.burney.network {
 	import tls_le_dns
-	import proxy_lan 192.168.1.187:8096
+	import proxy_lan 192.168.1.50:8096
 }
 
 qbit.burney.network {
 	import tls_le_dns
-	import proxy_lan 10.30.0.15:8889
+	import proxy_lan 192.168.1.50:8889
 }
 
 # --- pi-agent (formerly pi.lan on caddy 103); basic auth + LAN gate ---

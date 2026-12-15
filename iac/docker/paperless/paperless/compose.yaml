@@ -1,0 +1,40 @@
+services:
+  broker:
+    image: docker.io/valkey/valkey:9-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+
+  db:
+    image: docker.io/library/postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      # Same variable the webserver reads from .env, so the two cannot diverge.
+      POSTGRES_PASSWORD: ${PAPERLESS_DBPASSWORD:?PAPERLESS_DBPASSWORD must be set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    restart: unless-stopped
+    depends_on:
+      - db
+      - broker
+    ports:
+      - 8000:8000
+    env_file: .env
+    environment:
+      USERMAP_UID: 1000
+      USERMAP_GID: 1000
+    volumes:
+      - data:/usr/src/paperless/data
+      - /srv/paperless-data:/usr/src/paperless/media
+      - ./export:/usr/src/paperless/export
+      - ./consume:/usr/src/paperless/consume
+
+volumes:
+  data:
+  pgdata:
+  redisdata:

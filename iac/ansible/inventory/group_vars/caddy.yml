@@ -1,0 +1,3 @@
+---
+# Edge pair (CTs 101/103): both ship Restart=no.
+systemd_restart_units: [caddy, keepalived]

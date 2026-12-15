@@ -1,0 +1,9 @@
+---
+# Deploy every Compose stack listed for this host (homelab_stacks, from
+# inventory/hosts.yml). `--check --diff` reports drift without changing anything.
+- name: Deploy stack
+  ansible.builtin.include_tasks: stack.yml
+  loop: "{{ homelab_stacks | default([]) }}"
+  loop_control:
+    loop_var: stack
+  when: compose_stack_only == "" or stack in compose_stack_only.split(",")

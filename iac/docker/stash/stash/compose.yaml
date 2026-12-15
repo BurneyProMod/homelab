@@ -1,0 +1,27 @@
+services:
+  stash:
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: stashapp/stash:latest
+    restart: unless-stopped
+    ports:
+      - 9999:9999
+    environment:
+      - STASH_STASH=/srv/stash
+      - STASH_GENERATED=/generated/
+      - STASH_METADATA=/metadata/
+      - STASH_CACHE=/cache/
+      - STASH_PORT=9999
+      - TZ=America/Chicago
+    volumes:
+      - ./config:/root/.stash
+      - ./metadata:/metadata
+      - ./cache:/cache
+      - ./blobs:/blobs
+      - ./generated:/generated
+      - /srv/stash:/srv/stash
+      - /srv/burntv/media:/srv/burntv/media

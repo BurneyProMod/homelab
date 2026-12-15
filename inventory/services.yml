@@ -1,0 +1,607 @@
+---
+inventory_version: "2026-12-12"
+last_verified: "2026-12-12"
+last_audit: "2026-10-10"
+
+# Service inventory: what runs where, its state, and how important its data is.
+# Removed 2026-12-12 (no container or unit found live): Scanopy (CT 115),
+# Uptime-Kuma (kwsdisplay), llama-server (burndev user unit). See git history.
+# Data class:
+#   irreplaceable  - cannot be recreated (photos, scanned docs, secrets, notes)
+#   important      - painful to recreate (library DBs, watch state, configs)
+#   replaceable    - can be rebuilt from other sources or is stateless
+
+services:
+  # Edge / SSO
+  - name: Caddy master
+    host: lxc-103
+    node: pve-core
+    runtime: native + keepalived
+    endpoint: VIP 192.168.1.10:443
+    public_host: "*.burney.network"
+    state: running
+    state_detail: reloaded 2026-10-22; active config includes {bcrypt} basic-auth hash
+    data_class: config
+    importance: critical
+    backup_status: Caddyfile, helper scripts, and keepalived config in config/caddy; deploy with scripts/deploy-caddy.sh; drift-check with scripts/check-caddy-drift.sh
+    verified: "2026-10-22"
+
+  - name: Caddy backup
+    host: lxc-101
+    node: pve-gpu
+    runtime: native + keepalived
+    endpoint: VIP 192.168.1.10:443 (failover)
+    state: running
+    state_detail: reloaded 2026-10-22; active config includes {bcrypt} basic-auth hash
+    data_class: config
+    importance: critical
+    backup_status: Caddyfile, helper scripts, and keepalived config in config/caddy; deploy with scripts/deploy-caddy.sh; drift-check with scripts/check-caddy-drift.sh
+    verified: "2026-10-22"
+
+  - name: Authentik
+    host: lxc-118
+    node: pve-core
+    runtime: Docker
+    endpoint: 192.168.1.66:9000
+    public_host: auth.burney.network
+    state: running
+    data_class: important
+    importance: critical
+    backup_status: covered by app-data backup (verified 2026-10-22)
+    verified: "2026-10-22"
+
+  - name: LLDAP
+    host: lxc-110
+    node: pve-core
+    runtime: Docker
+    endpoint: 192.168.1.60:17170
+    state: running
+    data_class: important
+    importance: critical
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: OpenBao
+    host: lxc-110
+    node: pve-core
+    runtime: Docker
+    endpoint: 192.168.1.60:8200
+    state: running
+    state_detail: unsealed (changed since 2026-10-10 audit)
+    data_class: irreplaceable
+    importance: high
+    backup_status: covered by app-data backup; contents not inspected
+    verified: "2026-10-22"
+
+  # Core apps (pve-core)
+  - name: homelable
+    host: lxc-104
+    node: pve-core
+    runtime: native + own Caddy
+    endpoint: DHCP
+    public_host: homelable.burney.network
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: none
+    verified: "2026-10-22"
+
+  - name: FileBrowser Quantum
+    host: lxc-114
+    node: pve-core
+    runtime: Docker
+    endpoint: 192.168.1.64:8085
+    public_host: files.burney.network
+    state: stopped
+    state_reason: fails to start (burndev NFS mount missing)
+    data_class: replaceable
+    importance: low
+    backup_status: none
+    verified: "2026-10-22"
+
+  # Apps (pve-exu)
+  - name: Vikunja
+    host: lxc-112
+    node: pve-exu
+    runtime: Docker
+    endpoint: 192.168.1.62:3456
+    state: running
+    data_class: important
+    importance: medium
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Actual Budget
+    host: lxc-112
+    node: pve-exu
+    runtime: Docker
+    endpoint: 192.168.1.62:5006
+    state: running
+    data_class: irreplaceable
+    importance: high
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: RackPeek
+    host: lxc-112
+    node: pve-exu
+    runtime: Docker
+    endpoint: 192.168.1.62:3001
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: none
+    verified: "2026-10-22"
+
+  - name: tasks.md
+    host: lxc-112
+    node: pve-exu
+    runtime: Docker
+    endpoint: 192.168.1.62:8080
+    state: running
+    data_class: important
+    importance: low
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Karakeep
+    host: lxc-113
+    node: pve-exu
+    runtime: Docker
+    endpoint: 192.168.1.63:3000
+    state: running
+    data_class: important
+    importance: medium
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Paperless-ngx
+    host: lxc-119
+    node: pve-exu
+    runtime: Docker
+    endpoint: 192.168.1.67:8000
+    public_host: paperless.burney.network
+    state: running
+    data_class: irreplaceable
+    importance: high
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Scrutiny hub
+    host: lxc-124
+    node: pve-exu
+    runtime: Docker
+    endpoint: 192.168.1.69:8080
+    public_host: scrutiny.burney.network
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Stash
+    host: lxc-123
+    node: pve-exu
+    runtime: Docker
+    endpoint: 192.168.1.68:9999
+    public_host: stash.burney.network
+    state: stopped
+    state_reason: fails to start (burndev NFS mount missing)
+    data_class: important
+    importance: low
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: picode
+    host: lxc-102
+    node: pve-exu
+    runtime: native
+    endpoint: DHCP; pi.burney.network -> 10.31.0.2
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  # Apps (pve-gpu)
+  - name: Immich
+    host: lxc-111
+    node: pve-gpu
+    runtime: Docker
+    endpoint: 192.168.1.61:2283
+    public_host: photos.burney.network
+    state: running
+    data_class: irreplaceable
+    importance: critical
+    backup_status: DB dump daily to same NAS; library has no verified second copy
+    verified: "2026-10-22"
+
+  # Kubernetes apps (k3s, NodePorts)
+  - name: Trilium
+    host: k3s-cluster
+    node: k3s-core
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30081
+    public_host: notes.burney.network
+    state: running
+    data_class: irreplaceable
+    importance: high
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: code-server
+    host: k3s-cluster
+    node: k3s-gpu
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30082
+    state: running
+    data_class: important
+    importance: low
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Kanboard
+    host: k3s-cluster
+    node: k3s-exu
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30083
+    state: running
+    data_class: important
+    importance: low
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Omni-Tools
+    host: k3s-cluster
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30084
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: n/a
+    verified: "2026-10-22"
+
+  - name: Homarr
+    host: k3s-cluster
+    node: k3s-gpu
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30085
+    public_host: home.burney.network
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Homebox
+    host: k3s-cluster
+    node: k3s-core
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30086
+    public_host: homebox.burney.network
+    state: running
+    data_class: important
+    importance: medium
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: Manyfold
+    host: k3s-cluster
+    node: k3s-exu
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30087
+    public_host: manyfold.burney.network
+    state: running
+    data_class: important
+    importance: low
+    backup_status: models on NAS only
+    verified: "2026-10-22"
+
+  - name: changedetection
+    host: k3s-cluster
+    node: k3s-gpu
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30088
+    public_host: changedetection.burney.network
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: covered by app-data backup
+    verified: "2026-10-22"
+
+  - name: kube-state-metrics
+    host: k3s-cluster
+    runtime: containerd / k3s pod
+    endpoint: NodePort 30100
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: n/a
+    verified: "2026-10-22"
+
+  # Burndev services
+  - name: burntv media share
+    host: burndev
+    runtime: mergerfs + kernel nfsd
+    endpoint: 192.168.1.50:/ (fsid=0)
+    public_host: SMB pool
+    state: running
+    data_class: mostly_replaceable
+    importance: high
+    backup_status: none
+    verified: "2026-10-22"
+
+  - name: Jellyfin
+    host: burndev
+    runtime: Docker
+    endpoint: 192.168.1.50:8096  # binds 0.0.0.0; Caddy proxies over the LAN / jellyfin.burney.network
+    public_host: jellyfin.burney.network
+    state: running
+    data_class: important
+    importance: high
+    backup_status: config under /home/npburney/services/jellyfin; covered by app-data backup (label burndev-media)
+    verified: "2026-10-22"
+
+  - name: Sonarr
+    host: burndev
+    runtime: Docker
+    endpoint: 192.168.1.50:8989  # binds 0.0.0.0; Caddy proxies over the LAN
+    state: running
+    data_class: important
+    importance: medium
+    backup_status: config under /opt/docker/servarr/sonarr; covered by app-data backup (label burndev-media)
+    verified: "2026-10-22"
+
+  - name: Radarr
+    host: burndev
+    runtime: Docker
+    endpoint: 192.168.1.50:7878  # binds 0.0.0.0; Caddy proxies over the LAN
+    state: running
+    data_class: important
+    importance: medium
+    backup_status: config under /opt/docker/servarr/radarr; covered by app-data backup (label burndev-media)
+    verified: "2026-10-22"
+
+  - name: Lidarr
+    host: burndev
+    runtime: Docker
+    endpoint: 192.168.1.50:8686  # binds 0.0.0.0; Caddy proxies over the LAN
+    state: running
+    data_class: important
+    importance: low
+    backup_status: config under /opt/docker/servarr/lidarr; covered by app-data backup (label burndev-media)
+    verified: "2026-10-22"
+
+  - name: Prowlarr
+    host: burndev
+    runtime: Docker
+    endpoint: 192.168.1.50:9696  # binds 0.0.0.0; Caddy proxies over the LAN
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: config under /opt/docker/servarr/prowlarr; covered by app-data backup (label burndev-media)
+    verified: "2026-10-22"
+
+  - name: qBittorrent
+    host: burndev
+    runtime: "Docker (network_mode: service:gluetun)"
+    endpoint: 192.168.1.50:8889  # binds 0.0.0.0; Caddy proxies over the LAN
+    state: running
+    data_class: temporary
+    importance: low
+    backup_status: config under /opt/docker/servarr/qbittorrent; covered by app-data backup (label burndev-media)
+    verified: "2026-10-22"
+
+  - name: gluetun
+    host: burndev
+    runtime: Docker
+    endpoint: internal (VPN namespace)
+    state: running
+    data_class: temporary
+    importance: low
+    backup_status: config under /opt/docker/servarr/gluetun; covered by app-data backup (label burndev-media)
+    verified: "2026-10-22"
+
+  - name: flaresolverr
+    host: burndev
+    runtime: Docker
+    endpoint: 192.168.1.50:8191  # binds 0.0.0.0; Caddy proxies over the LAN
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: none
+    verified: "2026-10-22"
+
+  - name: whisper-asr
+    host: burndev
+    runtime: Docker
+    endpoint: 192.168.1.50:9000  # binds 0.0.0.0; Caddy proxies over the LAN
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: none
+    verified: "2026-10-22"
+
+  - name: Ollama
+    host: burndev
+    runtime: systemd
+    endpoint: 192.168.1.50:11434  # binds *:11434
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: n/a
+    verified: "2026-10-22"
+
+  # Monitoring
+  - name: Prometheus
+    host: kwsdisplay
+    runtime: Docker
+    endpoint: 192.168.1.168:9090
+    state: running
+    data_class: replaceable
+    importance: medium
+    backup_status: config pulled daily to NAS by burndev cron
+    verified: "2026-10-22"
+
+  - name: Grafana
+    host: kwsdisplay
+    runtime: Docker
+    endpoint: 192.168.1.168:3000
+    public_host: grafana.burney.network
+    state: running
+    data_class: replaceable
+    importance: medium
+    backup_status: config pulled daily to NAS by burndev cron
+    verified: "2026-10-22"
+
+  - name: Loki
+    host: kwsdisplay
+    runtime: Docker
+    endpoint: 192.168.1.168:3100
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: n/a
+    verified: "2026-10-22"
+
+  - name: Alloy
+    host: kwsdisplay
+    runtime: Docker
+    endpoint: internal
+    state: running
+    data_class: replaceable
+    importance: low
+    backup_status: n/a
+    verified: "2026-10-22"
+
+  # Other appliances
+  - name: Home Assistant
+    host: homeassistant
+    runtime: HAOS supervisor
+    endpoint: homeassistant.lan:8123
+    state: running
+    data_class: important
+    importance: high
+    backup_status: daily full backup on NAS
+    verified: assumed
+
+  - name: UniFi controller
+    host: kws-rpi-1
+    runtime: unknown
+    endpoint: unifi.local:11443
+    state: unknown
+    data_class: replaceable
+    importance: low
+    backup_status: not verified
+    verified: assumed
+
+  # Backup / operational services
+  - name: app-data backup runner
+    host: lxc-115
+    node: pve-core
+    runtime: cron 04:00 + bash (/opt/homelab)
+    endpoint: n/a
+    state: running
+    state_detail: >
+      PyYAML installed, hosts.yaml reconciled, standalone burndev-media added,
+      k3s scale-back bug fixed. Supervised backup completed 2026-10-22 with
+      9 guests, 1 standalone host, 3 postgres targets, 3 k3s nodes (18G).
+      Runner code and config/hosts.yaml are deployed to /opt/homelab on LXC 115
+      local disk; cron no longer reads the NAS mirror. Deploy with
+      scripts/deploy-backup-runner.sh and check drift with
+      scripts/check-backup-runner-drift.sh.
+      Backup root moved to $NAS_ROOT/backups/homelab/current because legacy
+      directories have NFS ownership that blocks the unprivileged runner.
+      The runner now writes $NAS_ROOT/backups/homelab/backup-status.json for
+      monitoring.
+    data_class: n/a
+    importance: critical
+    backup_status: guest app-data backed up daily to Synology; restore tested for tasks.md files and paperless postgres dump; monitored by Grafana
+    verified: "2026-10-22"
+
+  - name: backup monitoring
+    host: burndev / kwsdisplay
+    runtime: cron + node-exporter textfile + Grafana alerting
+    endpoint: Grafana alerts -> HA webhook
+    state: running
+    state_detail: >
+      scripts/backup-metrics.sh runs every 5 minutes on burndev and exposes
+      backup freshness metrics via the node-exporter textfile collector.
+      Grafana on kwsdisplay provisions 10 backup alert rules plus a webhook
+      contact point to Home Assistant. Alerts fire on job failure, stale
+      backups, incomplete targets, low storage, collector outage, and
+      textfile scrape errors. Synthetic failure test succeeded; firing
+      notifications delivered to Home Assistant.
+    data_class: n/a
+    importance: critical
+    backup_status: n/a
+    verified: "2026-10-22"
+
+service_groups:
+  - name: edge
+    members:
+      - Caddy master
+      - Caddy backup
+    notes: VIP 192.168.1.10 fronts all public sites
+
+  - name: sso
+    members:
+      - Authentik
+      - LLDAP
+      - OpenBao
+    notes: OIDC + forward-auth for all public sites
+
+  - name: media_stack
+    members:
+      - Jellyfin
+      - Sonarr
+      - Radarr
+      - Lidarr
+      - Prowlarr
+      - qBittorrent
+      - gluetun
+      - flaresolverr
+    notes: >
+      Migrated from Proxmox LXCs to burndev Docker as of 2026-10.
+      Servarr compose is Git-managed under docker/servarr/; deploy with
+      scripts/deploy-servarr.sh and check drift with
+      scripts/check-servarr-drift.sh.
+
+  - name: docker_apps
+    members:
+      - Vikunja
+      - Actual Budget
+      - RackPeek
+      - tasks.md
+      - Karakeep
+      - Paperless-ngx
+      - Scrutiny hub
+      - Stash
+
+  - name: k3s_apps
+    members:
+      - Trilium
+      - code-server
+      - Kanboard
+      - Omni-Tools
+      - Homarr
+      - Homebox
+      - Manyfold
+      - changedetection
+      - kube-state-metrics
+    notes: >
+      App manifests tracked in iac/kubernetes/. Deploy with
+      scripts/deploy-k8s.sh and check drift with scripts/check-k8s-drift.sh.
+
+  - name: burndev_apps
+    members:
+      - Jellyfin
+      - Sonarr
+      - Radarr
+      - Lidarr
+      - Prowlarr
+      - qBittorrent
+      - gluetun
+      - flaresolverr
+      - whisper-asr
+      - Ollama

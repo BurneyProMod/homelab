@@ -1,0 +1,3 @@
+# Windows over OpenSSH; use ansible.windows modules.
+ansible_shell_type: powershell
+ansible_connection: ssh

@@ -1,0 +1,22 @@
+# autoheal: restart any container whose healthcheck reports "unhealthy".
+# Docker itself only restarts containers that exit; this covers hangs.
+# kwsdisplay override of iac/docker/_shared/autoheal: Docker is rootless here,
+# so the daemon socket is /run/user/1000/docker.sock and the stack lives
+# under the login user's home (/opt/docker is root-owned).
+name: autoheal
+services:
+  autoheal:
+    image: willfarrell/autoheal:latest@sha256:ba795096fcead8d1e7e0fb3bf7f91c9dfc84f962a47ff01c878d56845573e827
+    container_name: autoheal
+    restart: unless-stopped
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: all     # watch every container with a healthcheck
+      AUTOHEAL_INTERVAL: 30
+      AUTOHEAL_START_PERIOD: 300        # let the host's containers settle after boot
+      AUTOHEAL_DEFAULT_STOP_TIMEOUT: 30
+      AUTOHEAL_ONLY_MONITOR_RUNNING: "true"
+    volumes:
+      - /run/user/1000/docker.sock:/var/run/docker.sock
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}

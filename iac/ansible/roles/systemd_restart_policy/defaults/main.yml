@@ -1,0 +1,10 @@
+---
+# Units that systemd should restart when they crash. Set per group/host, e.g.
+# inventory/group_vars/caddy.yml. Units that already ship Restart= (docker,
+# k3s, node-exporter, PVE services) need no entry.
+systemd_restart_units: []
+systemd_restart_sec: 10
+# At most this many restarts in the interval, then systemd gives up (and the
+# unit shows as failed, which the health checks report).
+systemd_restart_burst: 5
+systemd_restart_interval_sec: 600

@@ -1,0 +1,5 @@
+---
+proxmox_guest_update_apt: true
+proxmox_guest_update_compose: true
+proxmox_guest_update_docker_timeout: 30
+proxmox_guest_update_compose_wait_timeout: 180
