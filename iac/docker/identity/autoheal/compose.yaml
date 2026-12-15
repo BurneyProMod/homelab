@@ -1,0 +1,58 @@
+# autoheal for identity (LXC 110): watches only containers labelled
+# autoheal=true (lldap). OpenBao is left out on purpose: a restart seals it, so
+# autoheal can never heal it, and the nightly backup's pause marks it unhealthy
+# until its next probe (policy.yml autoheal_never). Otherwise identical to
+# iac/docker/_shared/autoheal/compose.yaml.
+name: autoheal
+# Autoheal reaches Docker only through socket-proxy, which allows exactly two
+# calls: list containers and restart one (no create, exec, inspect or images),
+# on an internal network no other container joins.
+services:
+  socket-proxy:
+    image: wollomatic/socket-proxy:1@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+    container_name: autoheal-socket-proxy
+    restart: unless-stopped
+    user: "0:0"   # to open the daemon socket; read-only rootfs, no capabilities
+    command:
+      - -loglevel=warn
+      - -listenip=0.0.0.0
+      - -allowfrom=autoheal
+      - -allowhealthcheck
+      - -allowGET=^(/v[0-9.]+)?/(_ping|containers/json)$
+      - -allowPOST=^(/v[0-9.]+)?/containers/[a-zA-Z0-9_.-]+/restart$
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [socket]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+  autoheal:
+    image: willfarrell/autoheal:latest@sha256:ba795096fcead8d1e7e0fb3bf7f91c9dfc84f962a47ff01c878d56845573e827
+    container_name: autoheal
+    restart: unless-stopped
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal  # only containers labelled autoheal=true
+      AUTOHEAL_INTERVAL: 30
+      AUTOHEAL_START_PERIOD: 300        # let the host's containers settle after boot
+      AUTOHEAL_DEFAULT_STOP_TIMEOUT: 30
+      AUTOHEAL_ONLY_MONITOR_RUNNING: "true"
+      DOCKER_SOCK: tcp://socket-proxy:2375
+    networks: [socket]
+    depends_on:
+      socket-proxy: {condition: service_healthy}
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+networks:
+  socket:
+    internal: true

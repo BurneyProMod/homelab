@@ -48,8 +48,6 @@ Host configuration, health, and Proxmox update playbooks. Run from this director
   recorded in `inventory/hosts.yml`. Run it from a machine that already has
   root/sudo access:
   `ansible-playbook -i inventory/bootstrap.yml playbooks/bootstrap-ansible-user.yml --ask-become-pass`
-- `playbooks/archive/`: one-off playbooks whose premise no longer holds, kept
-  for reference only (see its README). Do not run them.
 - `files/ansible_authorized_keys`: public keys allowed to log in as `ansible`.
 
 ## Accounts
@@ -89,8 +87,11 @@ that answers) where each guest really is and whether it is running. Live state
 wins, so an HA guest that moved node is reached through its current node. Any
 other difference from the records (wrong node, wrong state, unrecorded or
 missing guest) is printed as a `homelab inventory:` warning: fix the records
-rather than ignoring it. If no node answers, the recorded values are used with
-a warning. `HOMELAB_INVENTORY_LIVE=0` skips the query (used by `make validate`).
+rather than ignoring it. If no node answers, the inventory fails (and with
+`unparsed_is_failed` in ansible.cfg, so does the play): where guests run is
+then unknown. `HOMELAB_INVENTORY_LIVE=0` skips the query and uses the recorded
+values (used by `make validate`; set it yourself only knowingly). Group
+`k3s_guests` holds the guests with `role: k3s`.
 
 k3s servers (an active `k3s` service) get `roles/k3s_node_maintenance` around
 their update, one node at a time: refuse unless every node is Ready and none
@@ -111,14 +112,8 @@ update Proxmox nodes, or change Kubernetes workload manifests. It fails when a
 new systemd unit enters the failed state. A required guest reboot is reported
 for normal maintenance follow-up.
 
-From the repository root:
-
-```bash
-make ansible-deps                 # create/update .venv and collections/
-make ansible-proxmox-ping         # verify every running guest connection
-make ansible-proxmox-update-check # check-mode preview; does not pull images
-make ansible-proxmox-update      # apply apt and Compose updates
-```
+Make targets: `ansible-deps`, `ansible-ping`, `ansible-health`,
+`ansible-proxmox-update-check`, `ansible-proxmox-update` (`make help`).
 
 To preview or update only selected guests, run the playbook directly from `iac/ansible`:
 
@@ -161,22 +156,6 @@ If a run is interrupted, apt may still be running on the node: wait until
 `pgrep -a "apt-get|dpkg"` is empty and `dpkg --audit` is clean. The k3s node
 stays cordoned and the preflight refuses to start until it is uncordoned
 (`k3s kubectl uncordon <node>`); then re-run with `--limit <node>`.
-
-First run 2026-12-11: PVE 9.2.10 to 9.3.1, kernel 7.0.14-33. The only failure
-was `scrutiny-collector.service` on pve-core, which runs once at boot and hit
-"no route to host" seconds after boot; it succeeds when re-run, and now
-retries on its own (`proxmox-scrutiny-collector.yml`).
-
-## Usage
-
-```bash
-cd iac/ansible
-.venv/bin/ansible-playbook playbooks/ping.yml
-.venv/bin/ansible-playbook playbooks/health.yml
-.venv/bin/ansible-playbook playbooks/health.yml --limit k3s
-```
-
-Or from the repo root: `make ansible-ping` and `make ansible-health`.
 
 ## Notes
 

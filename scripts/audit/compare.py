@@ -2,7 +2,8 @@
 """Compare collected live state (scripts/audit/collect.sh) with the repo.
 
 Prints a Markdown drift report. Each finding is one table row:
-area | item | repo says | live says. Exit 1 if any drift was found.
+area | item | repo says | live says. Exit 1 if any drift was found, 2 if the
+evidence is incomplete or unreadable (a crash is never reported as drift).
 
 Usage: python3 scripts/audit/compare.py [raw_dir] > report.md
 """
@@ -18,8 +19,22 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from k8s_policy import tracked_docs, untracked  # noqa: E402
+from health_policy import unexpected_failed_units  # noqa: E402
+
+
+
+def _crash(kind, value, tb):  # an error must not look like "drift" (exit 1)
+    sys.__excepthook__(kind, value, tb)
+    sys.stdout.flush()
+    os._exit(2)
+
+
+sys.excepthook = _crash
+
 ROOT = Path(__file__).resolve().parents[2]
-RAW = Path(sys.argv[1]) if len(sys.argv) > 1 else sorted((ROOT / "audit").glob("*/raw"))[-1]
+RAW = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else sorted((ROOT / "audit").glob("*/raw"))[-1]
 
 # Live compose file -> tracked repo file, from each stack's `live-path` file.
 TRACKED_COMPOSE: dict[str, str] = {}
@@ -29,8 +44,6 @@ for p in glob.glob(str(ROOT / "iac/docker/*/*/compose.yaml")):
     if meta.exists():
         TRACKED_COMPOSE[f"{host}:{meta.read_text().strip()}"] = str(Path(p).relative_to(ROOT))
 
-# LXC mounts that always show as failed inside unprivileged containers.
-NOISE_UNITS = re.compile(r"^(dev-mqueue|run-lock|tmp|run-rpc_pipefs|sys-kernel-.*)\.mount$")
 
 rows: list[tuple[str, str, str, str]] = []
 
@@ -62,7 +75,6 @@ def load(p: str):
 inv = load("inventory/hosts.yml")
 KNOWN_FAILED = {f"{h['id']}:{u}" for h in inv["physical_hosts"] for u in h.get("known_failed_units", [])}
 UNMANAGED = {f"{h['id']}:{x}" for h in inv["physical_hosts"] for x in h.get("unmanaged_stacks", [])}
-backup_cfg = load("config/hosts.yaml")
 pve = sections(RAW / "pve-cluster.txt")
 resources = json.loads(pve["resources"])
 live_guests = {r["vmid"]: r for r in resources if r.get("type") in ("lxc", "qemu")}
@@ -142,29 +154,6 @@ for vmid, live in sorted(live_guests.items()):
     if vmid not in covered:
         drift("backups", f"vzdump {vmid} {live['name']}", "(expected in a job)", "in no vzdump job")
 
-# ---- config/hosts.yaml (backup runner manifest) ---------------------------
-for g in backup_cfg["guests"]:
-    vmid = g["vmid"]
-    live = live_guests.get(vmid)
-    tag = f"{vmid} {g['name']}"
-    if not live:
-        if g.get("enabled"):
-            drift("config/hosts.yaml", tag, "enabled", "guest absent")
-        else:
-            drift("config/hosts.yaml", tag, "listed (disabled)", "guest absent: stale entry")
-        continue
-    if g["node"] != live["node"]:
-        drift("config/hosts.yaml", f"{tag} node", g["node"], live["node"])
-    ip = live_ip(configs.get(vmid, {})) if g["type"] == "lxc" else None
-    if ip and g["ip"] != ip:
-        drift("config/hosts.yaml", f"{tag} ip", g["ip"], ip)
-    if not g.get("enabled") and live["status"] == "running":
-        drift("config/hosts.yaml", f"{tag} enabled", "false (not backed up)", "running")
-inv_ids = {g["vmid"] for g in backup_cfg["guests"]}
-for vmid, live in sorted(live_guests.items()):
-    if vmid not in inv_ids:
-        drift("config/hosts.yaml", f"{vmid} {live['name']}", "absent", "present")
-
 # ---- Per-host probes -------------------------------------------------------
 containers: dict[str, list[dict]] = {}
 for f in sorted(RAW.glob("*.txt")):
@@ -172,8 +161,7 @@ for f in sorted(RAW.glob("*.txt")):
     if host.startswith(("pve-cluster", "k8s-")):
         continue
     s = sections(f)
-    failed = [u for u in s.get("systemd_failed", "").split()
-              if not NOISE_UNITS.match(u) and f"{host}:{u}" not in KNOWN_FAILED]
+    failed = unexpected_failed_units(host, s.get("systemd_failed", "").split(), KNOWN_FAILED)
     for u in failed:
         drift("systemd", f"{host} {u}", "(healthy)", "failed")
     cs = []
@@ -215,23 +203,20 @@ for host, cs in containers.items():
 
 # ---- Kubernetes ------------------------------------------------------------
 k8s = json.loads((RAW / "k8s-workloads.txt").read_text())
-tracked = ""
-for p in (ROOT / "iac/kubernetes").rglob("*.yaml"):
-    tracked += p.read_text()
-for item in k8s["items"]:
-    kind, meta = item["kind"], item["metadata"]
-    ns, name = meta.get("namespace", ""), meta["name"]
-    if ns in ("kube-system", "kube-state-metrics") or kind == "Service" and name == "kubernetes":
-        continue
-    if not re.search(rf"^\s*name:\s*{re.escape(name)}\s*$", tracked, re.M):
-        drift("k8s", f"{kind} {ns}/{name}", "untracked", "live")
+for item in untracked(k8s["items"], tracked_docs(ROOT / "iac/kubernetes"),
+                      skip_namespaces=("kube-system", "kube-state-metrics")):
+    drift("k8s", item, "untracked", "live")
 diff_rc = (RAW / "k8s-diff.rc").read_text()
-if "exit=0" not in diff_rc:
+if "exit=1" in diff_rc:
     drift("k8s", "kubectl diff iac/kubernetes", "clean", "drift (see raw/k8s-diff.txt)")
+elif "exit=0" not in diff_rc:
+    raise RuntimeError(f"kubectl diff failed, see raw/k8s-diff.txt: {diff_rc.strip()}")
 
 # ---- Output ----------------------------------------------------------------
 print(f"# Drift report ({RAW.parent.name})\n")
-print(f"Raw evidence: `{RAW.relative_to(ROOT)}` (gitignored). {len(rows)} findings.\n")
+# The nightly health check keeps its evidence in ~/.local/state, outside the repo.
+shown = RAW.relative_to(ROOT) if RAW.is_relative_to(ROOT) else RAW
+print(f"Raw evidence: `{shown}` (gitignored). {len(rows)} findings.\n")
 area = None
 for r in sorted(rows, key=lambda r: r[0]):
     if r[0] != area:

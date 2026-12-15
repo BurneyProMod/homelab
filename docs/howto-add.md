@@ -15,11 +15,11 @@ Every change starts in `inventory/hosts.yml` and ends with `make validate`.
    - Whole `.env` → `~/.secrets/docker-<stack>.env` on burndev; commit a
      `.env.example` with key names only.
    - Secrets inside a config file → rename it `<file>.j2`, use
-     `{{ stack_secrets.KEY }}`, put `KEY=value` in
-     `~/.secrets/docker-<stack>.tmpl.env`.
+     `{{ stack_secrets.KEY }}`, put `KEY: "value"` in
+     `~/.secrets/docker-<stack>.tmpl.yml`.
 5. Add the stack to the host's `stacks:` list in `inventory/hosts.yml`.
 6. If the stack holds data, add its directory to the host's
-   `backup: {sources: [...]}` and run `make render`.
+   `backup: {sources: [...]}` (`make inventory-lint` shows it is accepted).
 7. `make validate`, then `make deploy-stacks HOST=<inventory host> STACK=<stack>`.
    The inventory host is `lxc-<vmid>`, `vm-<vmid>` or the physical host id.
 8. If backup fields changed: `bash scripts/deploy-backup-runner.sh`.
@@ -33,9 +33,9 @@ override it with its own `iac/docker/<host>/<stack>/`.
 2. Add it under `guests.lxc` or `guests.vm` in `inventory/hosts.yml` with id,
    name, node, state, onboot, vcpu, ram_mb, root_disk, ip, workload, `role`
    and `backup:` (`null` = vzdump image only). Give it a static IP if it will
-   be backed up (the renderer refuses DHCP for backup targets).
+   be backed up (`scripts/backup_plan.py` refuses DHCP for backup targets).
 3. Add its VMID to the node's vzdump job (`/etc/pve/jobs.cfg`).
-4. `make render && make validate && make audit`: the audit must show no drift
+4. `make validate && make audit`: the audit must show no drift
    for the new guest.
 5. Bootstrap the `ansible` account: `playbooks/bootstrap-ansible-user.yml`.
 

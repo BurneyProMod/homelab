@@ -10,3 +10,6 @@ k3s_pods_settle_timeout: 600
 # Off by default, like the rest of the update run; turn on for a reboot window.
 k3s_maintenance_reboot: false
 k3s_reboot_timeout: 900
+# Cluster maintenance lease (tasks/lease.yml): held from drain to uncordon.
+k3s_lease_holder: "update-proxmox@{{ inventory_hostname }}"
+k3s_lease_duration: 14400

@@ -1,0 +1,44 @@
+---
+# burndev: start Docker only after the mergerfs pool mount has been attempted.
+# Without this, at boot dockerd (and every container with a restart policy)
+# can start before /data/pool is mounted, and media containers bind the empty
+# mountpoint on the root disk. `Wants=` (not `Requires=`): if the pool fails,
+# Docker still starts the unrelated containers; the media containers then
+# refuse to start because their binds use create_host_path: false
+# (iac/docker/policy.yml guarded_mounts).
+#
+# Changes nothing running: only `systemctl daemon-reload`, no Docker restart.
+#   ansible-playbook playbooks/media-pool-guard.yml --check --diff -K
+#   ansible-playbook playbooks/media-pool-guard.yml --diff -K
+# Rollback: remove the drop-in, `systemctl daemon-reload`.
+- name: Docker waits for the media pool
+  hosts: burndev
+  gather_facts: false
+  become: true
+  vars:
+    media_pool_mount_unit: data-pool.mount
+    media_pool_dropin_dir: /etc/systemd/system/docker.service.d
+    media_pool_daemon_reload: true
+  tasks:
+    - name: Drop-in directory
+      ansible.builtin.file:
+        path: "{{ media_pool_dropin_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Order docker.service after the pool mount
+      ansible.builtin.copy:
+        dest: "{{ media_pool_dropin_dir }}/homelab-media-pool.conf"
+        mode: "0644"
+        content: |
+          # Managed by iac/ansible/playbooks/media-pool-guard.yml.
+          [Unit]
+          Wants={{ media_pool_mount_unit }}
+          After={{ media_pool_mount_unit }}
+      notify: Reload systemd
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: media_pool_daemon_reload | bool

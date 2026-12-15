@@ -12,3 +12,5 @@ services:
     volumes:
       - ./data:/data
     restart: unless-stopped
+    labels:
+      autoheal: "true"  # identity's autoheal watches labelled containers only

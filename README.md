@@ -16,31 +16,32 @@ here, deployed from here, and checked against here every night.
 | `iac/hosts/` | Host files not managed by a stack (systemd units on burndev). |
 | `iac/backup/` | Cron files for burndev. |
 | `config/caddy/` | Edge Caddy + keepalived pair (deployed by `scripts/deploy-caddy.sh`). |
-| `config/hosts.yaml` | **Generated** backup runner manifest (`make render`). Do not edit. |
 | `scripts/` | Backup runner, drift checks, audit collectors, health check. |
 | `docs/` | Architecture, runbook, how-to, audits, incidents. |
 
 ## Everyday commands
 
 ```bash
-make validate                        # lint, policy, inventory, render check, k8s parse
+make validate                        # lint, policy, inventory, backup plan, k8s parse
 make audit                           # read-only live collection + drift report
 make stacks-check                    # does any Compose stack differ from the repo?
 make deploy-stacks HOST=lxc-114      # deploy one host's stacks (STACK=a,b to narrow)
-make render                          # regenerate config/hosts.yaml after inventory edits
 make backup-check                    # vzdump freshness
 ```
 
 Adding a host, guest, stack or k8s app: see [docs/howto-add.md](docs/howto-add.md).
+Tools, exit codes, side effects, ownership and rollback: [docs/operator-reference.md](docs/operator-reference.md).
 
 ## How it stays correct and healthy
 
 - **One source of truth.** `inventory/hosts.yml` lists every host and guest with
   its role, Compose stacks and backup sources. The Ansible inventory, stack
   deployer and backup manifest all read it.
-- **Policy in CI.** `make validate` enforces restart policies, healthchecks,
-  k8s probes and backup fields on every stack and guest
+- **Policy checked on every PR.** `make validate` enforces restart policies,
+  healthchecks, k8s probes and backup fields on every stack and guest
   (`scripts/check-policy.py`, exceptions with reasons in `iac/docker/policy.yml`).
+  GitHub Actions (`.github/workflows/validate.yml`) and `make validate-container`
+  on burndev run it in the same pinned image (`tests/Dockerfile`), offline.
 - **Self-healing (restart, never reconfigure).** Docker restart policies,
   autoheal (restarts unhealthy containers), systemd `Restart=on-failure` for
   the edge pair, k8s liveness/readiness probes, and a Proxmox timer that starts
@@ -54,5 +55,6 @@ Adding a host, guest, stack or k8s app: see [docs/howto-add.md](docs/howto-add.m
 
 Never committed. Stack `.env` files live in `~/.secrets/docker-<stack>.env` on
 burndev. Values for templated config files (`*.j2`) live in
-`~/.secrets/docker-<stack>.tmpl.env`. Runner and cluster secrets stay in
-`secrets/homelab.env`. Each stack has a `.env.example` listing its keys.
+`~/.secrets/docker-<stack>.tmpl.yml`. Runner and cluster secrets stay in
+`secrets/homelab.env`. Each stack lists its keys (names only) in `.env.example`
+or, for template values, `tmpl.yml.example`; `make validate` checks both.

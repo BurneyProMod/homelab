@@ -1,5 +1,7 @@
 # /etc/cron.d/homelab-burndev-config — nightly burndev host config backup.
-# Install (one time, on burndev):
-#   sudo install -m 0644 iac/backup/burndev-config.cron /etc/cron.d/homelab-burndev-config
-# Runs after the 04:00 app-data backup has finished.
-30 4 * * * root cd /home/npburney/dev/homelab && NAS_ROOT=/mnt/syn bash scripts/backup-burndev-config.sh >/dev/null 2>&1
+# Installed by scripts/deploy-burndev-jobs.sh --apply; runs from the root-owned
+# release in /opt/homelab (see that script). Runs after the 04:00 app-data
+# backup has finished.
+# Output and exit status go to /var/log/homelab/ (scripts/lib/cronlog.sh, size
+# rotated); they went to /dev/null before, which hid failures.
+30 4 * * * root cd /opt/homelab/current && cd "$(pwd -P)" && NAS_ROOT=/mnt/syn bash scripts/lib/cronlog.sh /var/log/homelab/burndev-config.log bash scripts/backup-burndev-config.sh

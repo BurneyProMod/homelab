@@ -9,4 +9,5 @@
 # Home Assistant -> HA's own daily automatic backup to the NAS share.
 
 # Nightly drift and health checks -> Prometheus metrics (homelab_check_success).
-30 5 * * * cd /home/npburney/dev/homelab && bash scripts/homelab-health-check.sh >> /home/npburney/.local/state/homelab/health-check.log 2>&1
+# Log rotated by size (scripts/lib/cronlog.sh); it grew without limit before.
+30 5 * * * cd /home/npburney/dev/homelab && bash scripts/lib/cronlog.sh /home/npburney/.local/state/homelab/health-check.log bash scripts/homelab-health-check.sh

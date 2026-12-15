@@ -1,6 +1,5 @@
 # Home Assistant SSH add-on (Alpine, no Python). Only the raw module works.
 ansible_python_interpreter: none
-ansible_user: root
 ansible_ssh_private_key_file: ~/.ssh/homeassistant_ed25519
 # known_hosts records this host as homeassistant.lan.
 ansible_ssh_extra_args: -o HostKeyAlias=homeassistant.lan

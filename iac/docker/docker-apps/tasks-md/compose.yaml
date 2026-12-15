@@ -1,5 +1,6 @@
 # https://github.com/BaldissaraMatheus/Tasks.md
 # Markdown-file-based task board (kanban). Tasks = markdown files, lanes = dirs.
+# Deployed by the compose_stack role (staged, validated, health-checked); edit here, not on the host.
 
 services:
   tasks-md:

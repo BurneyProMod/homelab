@@ -15,8 +15,12 @@ drift. Live state wins; every difference from the records is printed to stderr
 so it gets fixed in hosts.yml rather than hidden. HA-managed guests moving node
 is expected and not reported.
 
-HOMELAB_INVENTORY_LIVE=0 skips the cluster query (offline validation). If no
-node answers, the recorded values are used with a warning.
+HOMELAB_INVENTORY_LIVE=0 skips the cluster query (offline validation, or to
+use the recorded values knowingly). If no node answers, the inventory fails:
+a guest's recorded node may be stale, and acting on it would be a guess.
+
+Groups besides the per-type/state ones: physical, proxmox (nodes),
+stack_hosts, and k3s_guests (role: k3s in hosts.yml).
 """
 
 import argparse
@@ -108,6 +112,7 @@ def build_inventory():
             "proxmox_vms_running",
             "proxmox_vms_stopped",
             "stack_hosts",
+            "k3s_guests",
         )
     }
     hostvars = {}
@@ -118,6 +123,10 @@ def build_inventory():
         if not host.get("ip"):
             raise ValueError(f"physical host {name} has no ip")
         hostvars[name] = {"ansible_host": host["ip"]}
+        if host.get("ssh_user") and name not in nodes:
+            # the login recorded in inventory/hosts.yml (Proxmox nodes use the
+            # Ansible admin user below)
+            hostvars[name]["ansible_user"] = host["ssh_user"]
         groups["physical"]["hosts"].append(name)
         add_stacks(name, host, name, hostvars, groups)
         if name in nodes:
@@ -133,7 +142,10 @@ def build_inventory():
     if os.environ.get("HOMELAB_INVENTORY_LIVE", "1") != "0":
         live, ha = query_cluster(nodes.values())
         if live is None:
-            warn("no Proxmox node answered; using recorded node and state")
+            raise ValueError(
+                "no Proxmox node answered pvesh /cluster/resources, so where guests run is unknown; "
+                "HOMELAB_INVENTORY_LIVE=0 uses the recorded node and state instead"
+            )
 
     for guest_type in ("lxc", "vm"):
         for guest in source["guests"].get(guest_type, []):
@@ -190,6 +202,8 @@ def build_inventory():
             }
 
             plural = "lxcs" if is_lxc else "vms"
+            if guest.get("role") == "k3s":
+                groups["k3s_guests"]["hosts"].append(name)
             groups[f"proxmox_{plural}"]["hosts"].append(name)
             groups[f"proxmox_{plural}_{state}"]["hosts"].append(name)
             if state == "running":

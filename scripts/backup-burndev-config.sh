@@ -10,6 +10,7 @@
 #   etc/            full /etc
 #   crontabs/       /var/spool/cron/crontabs
 #   opt-docker/     compose files, .env and *.conf/*.yml/*.toml/*.ini under /opt/docker
+#   secrets/        encrypted copies of the secrets (scripts/backup-secrets.sh)
 #   .last-success   epoch of the last clean run (read by backup-metrics.sh)
 #
 # Install: see iac/backup/burndev-config.cron
@@ -45,6 +46,13 @@ copy /opt/docker "$DEST/opt-docker" \
   --include='compose.y*ml' --include='docker-compose*.y*ml' --include='.env' \
   --include='*.conf' --include='*.yml' --include='*.yaml' --include='*.toml' --include='*.ini' \
   --exclude='*'
+
+# ~/.secrets and the repo's untracked secrets, encrypted (nothing else here
+# covers them).
+if ! bash "$(dirname "${BASH_SOURCE[0]}")/backup-secrets.sh" "$DEST/secrets" >> "$LOG_FILE" 2>&1; then
+  log "  WARN: secrets backup failed (see $LOG_FILE)"
+  failures=$((failures + 1))
+fi
 
 if [ "$failures" -gt 0 ]; then
   log "burndev config backup FINISHED WITH $failures FAILURES"

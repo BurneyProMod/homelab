@@ -1,51 +1,76 @@
-.PHONY: lint policy k8s-validate stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-ping ansible-health ansible-proxmox-update-check ansible-proxmox-update help
 
 help:
 	@echo "Available targets:"
-	@echo "  make validate       - run all validation checks"
-	@echo "  make inventory-lint - validate YAML syntax"
-	@echo "  make render         - regenerate config/hosts.yaml from inventory/"
+	@echo "  make validate       - run all validation checks (includes make test)"
+	@echo "  make test           - offline regression tests (tests/, fake ssh/rsync/kubectl)"
+	@echo "  make validate-container - make validate + rules-test in the pinned test image"
+	@echo "  make integration-test   - k3s lease/quiesce and the Compose deploy role against throwaway k3s / Docker daemons"
+	@echo "  make inventory-lint - inventory YAML, Ansible inventory and backup plan"
 	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
 	@echo "  make deploy-stacks HOST=x [STACK=a,b] - deploy Compose stacks to one host"
+	@echo "  make stack-recover HOST=x STACK=s - restore a stack whose rollback was not verified"
 	@echo "  make lint / policy  - yamllint, shellcheck, ansible-lint / repo policy rules"
+	@echo "  make rules-test     - promtool tests of the alert queries (needs promtool or Docker)"
 	@echo "  make audit          - collect live state (read-only) and diff it against the repo"
 	@echo "  make ansible-ping   - check SSH reachability of every host"
 	@echo "  make ansible-health - read-only health report for Linux hosts"
 	@echo "  make ansible-deps   - create iac/ansible/.venv and install pinned collections"
-	@echo "  make ansible-proxmox-ping         - check every running Proxmox guest"
 	@echo "  make ansible-proxmox-update-check - preview Proxmox guest updates"
-	@echo "  make ansible-proxmox-update      - apply Proxmox guest updates"
+	@echo "  make ansible-proxmox-update      - apply Proxmox guest updates (apt only; image"
+	@echo "      pulls are opt-in: -e proxmox_guest_update_compose_pull=true on the playbook)"
 	@echo "  make backup-check                - fail if any backed-up guest has no backup in 28h"
 	@echo "  make ansible-proxmox-nodes-update-check - preview the rolling Proxmox node update"
 	@echo "  make ansible-proxmox-nodes-update  - upgrade and reboot Proxmox nodes one at a time"
 	@echo "  make ansible-proxmox-vzdump-check - preview vzdump.conf changes on Proxmox nodes"
 	@echo "  make ansible-proxmox-vzdump      - apply vzdump.conf on Proxmox nodes"
 
-validate: inventory-lint ansible-proxmox-inventory-lint render-check lint policy k8s-validate
+validate: inventory-lint lint policy test
 	@echo "Validation complete."
-
-render:
-	python3 scripts/render-backup-config.py
-
-render-check:
-	python3 scripts/render-backup-config.py --check
 
 audit:
 	bash scripts/audit/collect.sh
-	python3 scripts/audit/compare.py > audit/latest-drift.md; echo "drift report: audit/latest-drift.md"
+	python3 scripts/audit/compare.py > audit/latest-drift.md; rc=$$?; echo "drift report: audit/latest-drift.md (exit $$rc: 0 clean, 1 drift, 2 error)"; exit $$rc
 
 V := iac/ansible/.venv/bin
-SHELL_SCRIPTS := $(wildcard scripts/*.sh scripts/audit/*.sh config/caddy/*.sh)
+# Every *.sh or sh/bash-shebang file (scripts/list-shell-scripts.sh).
+SHELL_SCRIPTS = $(shell scripts/list-shell-scripts.sh)
 
 lint:
-	$(V)/yamllint -s inventory iac config/hosts.yaml
+	$(V)/yamllint -s inventory iac
 	$(V)/shellcheck -S warning -e SC2034 $(SHELL_SCRIPTS)
 	cd iac/ansible && .venv/bin/ansible-lint -q playbooks roles
+
+test:
+	bash tests/run.sh
+
+# The same checks in the pinned test image (tests/Dockerfile). The checkout is
+# mounted read-only; nothing in the container can write to the host.
+TEST_IMAGE ?= homelab-test:local
+test-image:
+	docker build -f tests/Dockerfile -t $(TEST_IMAGE) .
+
+validate-container: test-image
+	docker run --rm --network none -v "$(CURDIR):/repo:ro" $(TEST_IMAGE) make validate rules-test
+
+# Real-software checks the offline fakes copy (throwaway privileged k3s in
+# Docker; needs network to pull images once). Touches no homelab host.
+integration-test:
+	bash tests/integration/k3s.sh
+	bash tests/integration/compose.sh
 
 policy:
 	python3 scripts/check-policy.py
 
-k8s-validate:
+# promtool unit tests of the Grafana alert queries; needs promtool or Docker
+# with the prom/prometheus image (e.g. run on kwsdisplay). Not in validate.
+rules-test:
+	bash scripts/test-alert-rules.sh
+
+# Needs the cluster (kubectl asks the API server which kinds exist), so it is
+# not part of the offline `make validate`; the policy check covers the
+# manifests' shape offline (scripts/k8s_policy.py manifest_violations).
+k8s-validate-live:
 	kubectl apply --dry-run=client --validate=false -f iac/kubernetes/namespaces -f iac/kubernetes/storage -f iac/kubernetes/apps >/dev/null && echo "OK: k8s manifests parse"
 
 # Drift check for every Compose stack (changes nothing).
@@ -57,10 +82,15 @@ deploy-stacks:
 	@test -n "$(HOST)" || { echo "usage: make deploy-stacks HOST=<inventory host> [STACK=a,b]"; exit 2; }
 	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml --diff -l $(HOST) $(if $(STACK),-e compose_stack_only=$(STACK))
 
+# Restores the files kept in /var/tmp/compose-<stack>.deploy/ by a deploy whose
+# rollback could not be verified, verifies them and the stack, drops the lock.
+stack-recover:
+	@test -n "$(HOST)" -a -n "$(STACK)" || { echo "usage: make stack-recover HOST=<inventory host> STACK=<stack>"; exit 2; }
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml -l $(HOST) -e compose_stack_recover=true -e compose_stack_only=$(STACK)
+
 inventory-lint:
 	python3 scripts/validate-inventory.py
-
-ansible-proxmox-inventory-lint:
+	python3 scripts/backup_plan.py check
 	python3 -m py_compile iac/ansible/inventory/homelab.py
 	python3 scripts/check-ansible-inventory.py
 
@@ -74,11 +104,6 @@ ansible-deps:
 	cd iac/ansible && python3 -m venv .venv
 	cd iac/ansible && .venv/bin/python -m pip install -r requirements.txt
 	cd iac/ansible && .venv/bin/ansible-galaxy collection install -r requirements.yml -p collections
-
-ansible-proxmox-deps: ansible-deps
-
-ansible-proxmox-ping:
-	cd iac/ansible && .venv/bin/ansible proxmox_guests_running -m ansible.builtin.ping
 
 ansible-proxmox-update-check:
 	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox.yml --check

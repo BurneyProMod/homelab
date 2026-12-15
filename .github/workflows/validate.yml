@@ -1,0 +1,19 @@
+# The same checks as `make validate-container` on burndev: build the pinned
+# test image (tests/Dockerfile), run make validate and the alert rule tests
+# inside it with no network. Read-only token; no secrets are used.
+name: validate
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: make validate-container

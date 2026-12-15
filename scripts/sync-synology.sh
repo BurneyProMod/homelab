@@ -11,8 +11,8 @@ set -euo pipefail
 # Exclusions are limited to live/runtime data (the same dirs .gitignore treats
 # as runtime): docker container data, databases, and caches.
 #
-# Runs from burndev weekly cron (Sun 03:30) and manually after material
-# changes:   bash ~/dev/homelab/scripts/sync-synology.sh
+# Run it by hand after material changes (no cron entry installs it):
+#   bash ~/dev/homelab/scripts/sync-synology.sh
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="${DEST:-synology:/volume1/homelab/repo}"

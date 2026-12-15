@@ -1,0 +1,9 @@
+# Test inventory for scripts that read inventory/hosts.yml. TEST-NET addresses only.
+proxmox_cluster:
+  nodes: [pve-a, pve-b, pve-c]
+guests:
+  lxc:
+    - {id: 201, name: app-a, node: pve-a, state: running, ip: 192.0.2.201, backup: {label: app-a, type: docker, sources: [/srv/a]}}
+    - {id: 202, name: app-b, node: pve-b, state: running, ip: 192.0.2.202, backup: null}
+  vm:
+    - {id: 203, name: vm-c, node: pve-c, state: running, ip: 192.0.2.203, role: k3s, backup: null}

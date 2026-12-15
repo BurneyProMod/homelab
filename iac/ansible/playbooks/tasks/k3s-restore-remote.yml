@@ -53,3 +53,12 @@
   delay: 10
   changed_when: false
   check_mode: false
+
+- name: "Give back the cluster maintenance lease ({{ k3s_vm }})"
+  ansible.builtin.include_role:
+    name: k3s_node_maintenance
+    tasks_from: lease
+  vars:
+    k3s_lease_action: give
+    k3s_lease_via: "{{ k3s_vm }}"
+    k3s_lease_holder: "update-proxmox-nodes@{{ inventory_hostname }}"

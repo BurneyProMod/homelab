@@ -33,17 +33,11 @@
       changed_when: false
       check_mode: false
 
-    - name: Require room to stage the largest container
+    - name: Check staging room (stopped containers sized by allocated disk)
+      ansible.builtin.include_tasks: tasks/vzdump-staging-size.yml
       vars:
-        free_bytes: "{{ tmpdir_free.stdout_lines[-1] | trim | int }}"
-        largest_bytes: "{{ (node_lxcs.stdout | from_json | map(attribute='disk', default=0) | list + [0]) | max }}"
-      ansible.builtin.assert:
-        that: free_bytes | int >= largest_bytes | int + vzdump_tmpdir_headroom_bytes | int
-        fail_msg: >-
-          {{ vzdump_tmpdir }} has {{ (free_bytes | int / 1024 ** 3) | round(1) }}G free; the largest
-          container here uses {{ (largest_bytes | int / 1024 ** 3) | round(1) }}G, so suspend-mode
-          backups could fill the node's root disk.
-        quiet: true
+        vzdump_lxcs: "{{ node_lxcs.stdout | from_json }}"
+        vzdump_free_bytes: "{{ tmpdir_free.stdout_lines[-1] | trim | int }}"
 
     - name: Stage suspend-mode backups on local disk
       ansible.builtin.lineinfile:
