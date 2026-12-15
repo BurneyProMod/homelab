@@ -314,9 +314,11 @@ rsync_from() { # target jump src dest
 # capture_owners: record uid|gid|type|relpath for every entry under srcdir.
 # The runner cannot chown on the NAS, so this manifest is the ownership record;
 # scripts/restore-app-data.sh applies and checks it (restore, drill).
+# A name with a newline would split its row, or pass for another one: such
+# entries are left out of the manifest.
 capture_owners() { # target jump srcdir destdir
-  local target="$1" jump="$2" srcdir="$3" destdir="$4"
-  if ! ssh_run "$target" "$jump" "cd '$srcdir' && find . -printf '%U|%G|%y|%P\\n'" > "$destdir/.owners" 2>>"$LOG_FILE"; then
+  local target="$1" jump="$2" srcdir="$3" destdir="$4" nl=$'\n'
+  if ! ssh_run "$target" "$jump" "cd '$srcdir' && find . -name '*$nl*' -prune -o -printf '%U|%G|%y|%P\\n'" > "$destdir/.owners" 2>>"$LOG_FILE"; then
     warn "ownership manifest failed for $srcdir"
   fi
 }
@@ -577,7 +579,7 @@ backup_k3s() {
       # Ownership manifest (sudo runs the WHOLE command: npburney cannot cd into
       # root-owned /var/lib/rancher/k3s/storage itself).
       if ! ssh -n "${SSH_OPTS[@]}" "$target" \
-          "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
+          "sudo sh -c 'cd /var/lib/rancher/k3s/storage && find . -name \"*"$'\n'"*\" -prune -o -printf \"%U|%G|%y|%P\\n\"'" > "$dest/.owners" 2>>"$LOG_FILE"; then
         warn "ownership manifest failed for k3s $label"
       fi
     done

@@ -46,7 +46,7 @@ case "$cmd" in
     # SQLite snapshot (backup) or restored copy (restore): $S/sqlite-corrupt fails the check.
     [ -e "$S/sqlite-corrupt" ] && { echo "integrity_check: database disk image is malformed" >&2; exit 1; }
     exit 0 ;;
-  *"find . -printf"*)
+  *"find . "*-printf*)
     # Ownership manifest for the fake data.txt the fake rsync writes.
     printf '%s|%s|d|\n%s|%s|f|data.txt\n' "$(id -u)" "$(id -g)" "$(id -u)" "$(id -g)" ;;
   *"test ! -e "*)

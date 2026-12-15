@@ -321,3 +321,33 @@ test_owner_paths_must_stay_inside_the_directory() {
   restore verify
   assert_eq "$RC" 0 "$(cat "$SANDBOX/rout.log")"
 }
+
+test_owners_leaves_out_names_with_a_newline() {
+  local src="$SANDBOX/src" nl=$'\n'
+  mkdir -p "$src/sub" "$SANDBOX/dest"; : > "$src/sub/keep"; : > "$src/x${nl}0|0|f|sub"
+  ( eval "$(sed -n '/^capture_owners() {/,/^}/p' "$REPO_DIR/scripts/backup-app-data.sh")"
+    ssh_run() { bash -c "$3"; }
+    warn() { echo "$*"; }
+    LOG_FILE="$SANDBOX/cap.log"; capture_owners t - "$src" "$SANDBOX/dest" )
+  assert_eq "$(cut -d'|' -f3,4 "$SANDBOX/dest/.owners" | sort | tr '\n' ' ')" "d| d|sub f|sub/keep "
+}
+
+test_drill_does_not_follow_a_symlinked_volumes_directory() {
+  backup_once
+  mkdir -p "$SANDBOX/elsewhere/v"; echo "65534|65534|d|" > "$SANDBOX/elsewhere/v/.owners"
+  ln -s "$SANDBOX/elsewhere" "$(app1_copy)/volumes"
+  drill --target guest:app1
+  assert_eq "$RC" 1 "$(cat "$SANDBOX/rout.log")"
+  assert_file_contains "$SANDBOX/rout.log" "volumes/v is reached through a symlink"
+  assert_eq "$(stat -c %u "$SANDBOX/elsewhere/v")" "$(id -u)"
+}
+
+test_a_directory_source_named_like_sqlite_is_not_a_file() {
+  backup_once
+  local d; d="$(app1_copy)"
+  mkdir -p "$d/sqlite_data"
+  python3 -c 'import json,sys; p=sys.argv[1]; m=json.load(open(p)); m["targets"]["guest:app1"]["parts"].append("sqlite_data"); json.dump(m, open(p, "w"))' \
+    "$(SNAPS)/$(point)/SNAPSHOT.json"
+  restore verify
+  assert_file_lacks "$SANDBOX/rout.log" "sqlite_data is recorded"
+}

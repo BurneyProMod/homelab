@@ -128,7 +128,9 @@ def absent_parts(name, directory, label, expected):
             out.append(f"{name}: SNAPSHOT.json records an unusable path")
             continue
         path = os.path.join(directory, part)
-        there = os.path.isfile(path) if part.startswith("sqlite_") else os.path.isdir(path)
+        # SQLite parts are sqlite_<slug>/<file>; a directory part is a bare name.
+        is_file = part.startswith("sqlite_") and "/" in part
+        there = os.path.isfile(path) if is_file else os.path.isdir(path)
         if not there:
             out.append(f"{name}: {label}/{part} is recorded in SNAPSHOT.json and absent")
     return out
@@ -152,6 +154,11 @@ def check_target(name, directory, label, expected=None, restored=False):
                 problems.append(f"{name}: {label}/{snap}/{f}: integrity_check: {result}")
     for sub in data_dirs(name, directory):
         rel = os.path.relpath(sub, directory)
+        # Not through a symlink on the way (volumes/): owners are applied there.
+        if os.path.realpath(sub) != os.path.normpath(os.path.join(os.path.realpath(directory), rel)):
+            count += 1
+            problems.append(f"{name}: {label}/{rel} is reached through a symlink")
+            continue
         ok, bad = check_owners(name, sub, label if rel == "." else f"{label}/{rel}", restored)
         count += 1
         passed += ok
