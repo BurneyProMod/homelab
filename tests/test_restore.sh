@@ -19,7 +19,7 @@ test_verify_catches_a_lost_file() {
   rm "$(SNAPS)/$(point)/native/app1/srv_app1/data.txt"
   restore verify
   assert_eq "$RC" 1
-  assert_file_contains "$SANDBOX/rout.log" "guest:app1: native/app1/srv_app1: 1 path(s) in .owners are absent"
+  assert_file_contains "$SANDBOX/rout.log" "guest:app1: native/app1/srv_app1: 1 of 2 path(s) in .owners are absent"
 }
 
 test_verify_catches_a_truncated_dump() {
@@ -187,7 +187,7 @@ test_drill_failure_keeps_the_last_success_time() {
   rm "$(SNAPS)/$(point)/native/app1/srv_app1/data.txt"
   drill --target guest:app1
   assert_eq "$RC" 1
-  assert_file_contains "$SANDBOX/rout.log" "1 of 2 path(s) in .owners not restored"
+  assert_file_contains "$SANDBOX/rout.log" "1 of 2 path(s) in .owners are absent"
   assert_eq "$(drill_status 'd["success"], d["last_success"]')" "(False, $ok_at)"
 }
 
@@ -232,4 +232,12 @@ test_drill_reports_files_that_cannot_get_their_owner() {
     assert_eq "$RC" 1
     assert_file_contains "$SANDBOX/rout.log" "1 path(s) without their owner (not run as root"
   fi
+}
+
+test_drill_applies_the_same_checks_as_verify() {
+  backup_once
+  rm "$(SNAPS)/$(point)/native/app1/srv_app1/.owners"
+  drill --target guest:app1
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "native/app1/srv_app1 has no .owners manifest"
 }
