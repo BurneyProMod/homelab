@@ -1,0 +1,15 @@
+---
+# make lint. "basic" catches real mistakes; style-only rules are skipped.
+profile: basic
+offline: true
+exclude_paths:
+  - .venv/
+  - collections/
+  - playbooks/archive/
+skip_list:
+  - var-naming[no-role-prefix]   # roles predate the convention
+  - name[template]               # task names start with "{{ stack }}:" by design
+warn_list:
+  - command-instead-of-module   # read-only `systemctl is-active` style checks
+  - jinja[spacing]
+  - yaml[line-length]

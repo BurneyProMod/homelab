@@ -1,0 +1,17 @@
+---
+# Deploy Compose stacks from iac/docker/<host>/<stack>/ to every host listed
+# with `stacks:` in inventory/hosts.yml.
+#
+#   make stacks-check                          # drift report, changes nothing
+#   make deploy-stacks HOST=lxc-114            # one host
+#   make deploy-stacks HOST=burndev STACK=jellyfin
+- name: Compose stacks
+  hosts: stack_hosts
+  gather_facts: false
+  # Apply one host at a time; the drift check (make stacks-check) runs all at once.
+  serial: "{{ stacks_serial | default(1) }}"
+  # LXCs are reached with pct exec, which is already root; burndev and
+  # kwsdisplay run Docker as npburney. VMs with stacks would set this true.
+  become: "{{ compose_stack_become | default(false) }}"
+  roles:
+    - compose_stack

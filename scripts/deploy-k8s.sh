@@ -1,89 +1,49 @@
 #!/usr/bin/env bash
+# Apply the tracked k3s app manifests, then verify the live cluster matches.
+#
+# Usage:
+#   bash scripts/deploy-k8s.sh
+
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$REPO_DIR/scripts/lib-context.sh"
-require_k3s_context
-DRY_RUN=false
+cd "$REPO_DIR"
 
-for arg in "$@"; do
-  case "$arg" in
-    --dry-run)
-      DRY_RUN=true
-      ;;
-    *)
-      echo "Unknown argument: $arg" >&2
-      echo "Usage: $0 [--dry-run]" >&2
-      exit 1
-      ;;
-  esac
+APPLY_MANIFESTS=(
+  iac/kubernetes/namespaces/tools.yaml
+  iac/kubernetes/storage/manyfold-data-pv.yaml
+)
+VERIFY_MANIFESTS=(
+  iac/kubernetes/namespaces/tools.yaml
+  iac/kubernetes/storage/manyfold-data-pv.yaml
+  iac/kubernetes/apps/default.yaml
+  iac/kubernetes/apps/tools.yaml
+)
+if [ -f iac/kubernetes/secrets.yaml ]; then
+  APPLY_MANIFESTS+=(iac/kubernetes/secrets.yaml)
+fi
+APPLY_MANIFESTS+=(
+  iac/kubernetes/apps/default.yaml
+  iac/kubernetes/apps/tools.yaml
+)
+
+for f in "${APPLY_MANIFESTS[@]}"; do
+  echo "== apply $f =="
+  kubectl apply -f "$f"
 done
 
-if ! command -v kubectl >/dev/null 2>&1; then
-  echo "kubectl is required but not found in PATH" >&2
-  exit 1
-fi
-
-KUBECTL_APPLY=(kubectl apply)
-if [[ "$DRY_RUN" == "true" ]]; then
-  KUBECTL_APPLY+=(--dry-run=client)
-fi
-
-log() {
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
-}
-
-rollout() {
-  local namespace="$1"
-  local deployment="$2"
-  if [[ "$DRY_RUN" == "true" ]]; then
-    log "Would wait for $namespace/$deployment rollout"
-    return
-  fi
-  log "Waiting for $namespace/$deployment rollout..."
-  kubectl -n "$namespace" rollout status deploy/"$deployment" --timeout=180s
-}
-
-apply_file() {
-  local file="$1"
-  log "Applying $file"
-  "${KUBECTL_APPLY[@]}" -f "$file"
-}
-
-log "Applying namespaces"
-"${KUBECTL_APPLY[@]}" -f "$REPO_DIR/kubernetes/namespaces/"
-
-log "Applying network policies recursively"
-"${KUBECTL_APPLY[@]}" -f "$REPO_DIR/kubernetes/policies/" -R
-
-log "Applying application manifests (excluding *.example.yml)"
-while IFS= read -r manifest; do
-  apply_file "$manifest"
-done < <(find "$REPO_DIR/kubernetes/apps" -maxdepth 1 -type f -name "*.yml" ! -name "*.example.yml" | sort)
-
-
-if [[ "$DRY_RUN" != "true" ]]; then
-  log "Rollout checks"
-  rollout tools trilium
-  rollout tools code-server
-  rollout tools kanboard
-  rollout tools omni-tools
-  rollout default changedetection
-  rollout default homarr
-  rollout default homebox
-  rollout default manyfold
-
-  FAILING=$(kubectl get pods -A --field-selector=status.phase!=Running --no-headers 2>/dev/null || true)
-  if [[ -n "$FAILING" ]]; then
-    echo ""
-    echo "Non-running pods:"
-    echo "$FAILING"
+echo "== verify =="
+DRIFT=0
+for f in "${VERIFY_MANIFESTS[@]}"; do
+  if ! diff_out="$(kubectl diff -f "$f" 2>&1)"; then
+    echo "DRIFT after apply: $f"
+    printf '%s\n' "$diff_out"
+    DRIFT=1
   else
-    log "All pods are Running."
+    echo "OK: $f"
   fi
-fi
+done
 
-log "Done"
-if [[ "$DRY_RUN" == "true" ]]; then
-  log "Dry run completed successfully"
+if [ "$DRIFT" -ne 0 ]; then
+  exit 1
 fi

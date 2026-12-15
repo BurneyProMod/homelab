@@ -1,0 +1,5 @@
+# Privileged account created by playbooks/bootstrap-ansible-user.yml.
+# Plays that change hosts connect as this account and become root; read-only
+# playbooks use whatever user SSH config gives the alias (see README "Accounts").
+ansible_admin_user: ansible
+ansible_admin_key: ~/.ssh/id_ed25519_npburney_burndev

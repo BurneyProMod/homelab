@@ -1,0 +1,320 @@
+---
+inventory_version: "2026-12-12"
+last_verified: "2026-12-12"
+last_audit: "2026-10-10"
+
+# burndev data disks (mergerfs pool)
+burndev_data_disks:
+  - id: disk1
+    device: sdf
+    model: Seagate ST26000NM000C (Exos)
+    size_tb: 26
+    bus: SAS HBA
+    filesystem: ext4
+    state: in_pool
+    verified: "2026-10-22"
+
+  - id: disk2
+    device: sde
+    model: Seagate IronWolf Pro ST16000NE000
+    size_tb: 16
+    bus: SAS HBA
+    filesystem: ext4
+    state: in_pool
+    verified: "2026-10-22"
+
+  - id: disk3
+    device: sdd
+    model: WD Ultrastar DC HC530 WUH721414ALE604
+    size_tb: 14
+    bus: SAS HBA
+    filesystem: ext4
+    state: in_pool
+    verified: "2026-10-22"
+
+  - id: disk4
+    device: sda
+    model: HGST Ultrastar He10 HUH721010ALE600
+    size_tb: 10
+    bus: SAS HBA
+    filesystem: ext4
+    state: in_pool
+    verified: "2026-10-22"
+
+  - id: disk5
+    device: sdb
+    model: Seagate IronWolf ST8000VN004
+    size_tb: 8
+    bus: SAS HBA
+    filesystem: ext4
+    state: in_pool
+    verified: "2026-10-22"
+
+
+burndev_pools:
+  - name: data-pool
+    path: /data/pool
+    type: mergerfs
+    size_tb: 68
+    used_tb: 24
+    branch_mounts:
+      - /data/disks/disk1
+      - /data/disks/disk2
+      - /data/disks/disk3
+      - /data/disks/disk4
+      - /data/disks/disk5
+    live_branches:
+      - /data/disks/disk1
+      - /data/disks/disk2
+      - /data/disks/disk3
+      - /data/disks/disk4
+      - /data/disks/disk5
+    parity: none
+    notes:
+      - mergerfs 2.40.2
+      - 5 branches; disk6 (Toshiba 6 TB) removed on purpose 2026-12, fstab cleaned
+      - NFS export currently active (nfsd listening on 2049)
+    verified: "2026-10-22"
+
+  - name: burntv
+    path: /data/pool/burntv
+    type: mergerfs subpath
+    exported_via:
+      - nfs 192.168.1.50:/ (fsid=0)
+      - smb pool
+    state: running
+    verified: "2026-10-22"
+
+burndev_boot_disk:
+  device: sdc
+  model: Samsung 870 EVO 1 TB
+  filesystem: ext4
+  mount: /
+  used_gb: 387
+  total_gb: 885
+  verified: "2026-10-22"
+
+# Proxmox node disks
+proxmox_disks:
+  - host: pve-core
+    device: nvme0n1
+    model: UMIS LENSE40256GMSP34
+    size_gb: 256
+    layout: LVM (root 69 GB, thin pool 141 GB)
+    verified: "2026-10-22"
+
+  - host: pve-exu
+    device: nvme0n1
+    model: Samsung PM961 MZVKW512
+    size_gb: 512
+    layout: LVM (root 96 GB, thin pool 349 GB)
+    verified: "2026-10-22"
+
+  - host: pve-gpu
+    device: sda
+    model: WD Blue SA510
+    size_gb: 500
+    layout: LVM (root 96 GB, thin pool 338 GB)
+    health: 15 reallocated sectors, stable
+    verified: "2026-10-22"
+
+# Synology storage
+synology_storage:
+  model: DS420+
+  disks:
+    - sata1: Seagate ST20000NM004E 20 TB
+    - sata2: Seagate ST20000NM007D 20 TB
+    - sata3: Seagate ST20000NM007D 20 TB
+    - sata4: Seagate ST20000NM007D 20 TB
+  raid: SHR (md RAID5-like)
+  filesystem: btrfs
+  volume: /volume1
+  usable_tb: 53
+  cache:
+    type: NVMe read-only
+    state: read-only (no risk)
+  verified: "2026-10-22"
+
+# NFS exports
+nfs_exports:
+  - server: burndev
+    path: /data/pool/burntv
+    clients: 192.168.1.0/24
+    options: rw,no_root_squash
+    state: running
+    note: nfsd listening on 2049; export details unreadable without root
+    verified: "2026-10-22"
+
+# burndev client mounts
+burndev_client_mounts:
+  - server: synology
+    path: /volume1/homelab
+    mount: /mnt/syn
+    options: nfs defaults,nofail,_netdev,x-systemd.automount
+    verified: "2026-10-22"
+
+  - server: synology
+    path: /volume1/immich
+    mount: /mnt/immich
+    options: nfs defaults,nofail,_netdev,x-systemd.automount
+    verified: "2026-10-22"
+
+  - server: synology
+    path: /volume1/homelab
+    clients: 192.168.1.0/24
+    options: rw,no_root_squash,insecure,sec=sys
+    state: running
+    note: over-broad /24 export; local secrets/homelab.env mode 600, NAS mirror mode unverified
+    verified: "2026-10-22"
+
+  - server: synology
+    path: /volume1/immich
+    clients: 192.168.1.0/24
+    options: rw
+    state: running
+    verified: "2026-10-22"
+
+# Proxmox storages (dir-based on NFS)
+proxmox_storages:
+  - name: synology-ha
+    type: dir
+    path: /mnt/synology/homelab
+    shared: true
+    is_mountpoint: unset
+    note: Holds LXC root disks
+    verified: "2026-10-22"
+
+  - name: synology-k8s
+    type: dir
+    path: /mnt/synology/homelab
+    shared: true
+    note: Future k3s CSI; nothing in use
+    verified: "2026-10-22"
+
+  - name: syn-backups-core
+    type: dir
+    path: /mnt/synology/homelab
+    shared: true
+    note: vzdump target
+    verified: "2026-10-22"
+
+  - name: syn-backups-exu
+    type: dir
+    path: /mnt/synology/homelab
+    shared: true
+    verified: "2026-10-22"
+
+  - name: syn-backups-gpu
+    type: dir
+    path: /mnt/synology/homelab
+    shared: true
+    verified: "2026-10-22"
+
+  - name: local
+    type: dir
+    path: /var/lib/vz
+    verified: "2026-10-22"
+
+  - name: local-lvm
+    type: lvmthin
+    verified: "2026-10-22"
+
+# Backup landscape
+backups:
+  - name: vzdump
+    source: Proxmox guests
+    target: synology /volume1/homelab/backups/hosts/proxmox/<node>
+    schedule: 02:00 daily
+    state: running
+    issue: >
+      Jobs were failing with "vmid: property is missing" because /etc/pve/jobs.cfg
+      did not include explicit vmid lists. Fixed by adding vmid for each node and
+      temporarily increasing prune-backups from keep-last=2 to keep-last=10 to
+      preserve existing archives. Test backup/restore of LXC 104 succeeded.
+      Scheduled run will confirm all-node coverage.
+    verified: "2026-10-22"
+
+  - name: app-data backup
+    source: CT 115
+    target: synology /volume1/homelab/backups/homelab/current
+    schedule: 04:00 daily
+    state: running
+    issue: >
+      Legacy backup directories under /volume1/homelab/backups/homelab/ have
+      mixed NFS ownership (some files owned by server root) and cannot be
+      written by the unprivileged LXC runner. Current backups go to the
+      new .../homelab/current directory owned by the runner. Old sets are
+      preserved for reference. Restore script remains hard-disabled pending
+      a separate review.
+    verified: "2026-10-22"
+
+  - name: etcd snapshots
+    source: k3s-core
+    target: local on k3s-core
+    schedule: every 12 h
+    state: running
+    issue: local only; no VM backup
+    verified: "2026-10-22"
+
+  - name: Home Assistant backup
+    source: HA itself
+    target: synology /volume1/backups/services/homeassistant
+    schedule: daily
+    state: running
+    verified: "2026-10-22"
+
+  - name: Immich DB dump
+    source: Immich container
+    target: synology /volume1/immich/backups
+    schedule: daily
+    state: running
+    issue: library has no second current copy
+    verified: "2026-10-22"
+
+  - name: OPNsense config export
+    source: OPNsense
+    target: synology /volume1/backups/hosts/opnsense
+    schedule: periodic
+    state: running
+    verified: "2026-10-22"
+
+  - name: burndev host-config backup
+    source: burndev cron
+    target: synology /volume1/homelab/backups
+    schedule: 01:00 daily
+    state: running
+    verified: "2026-10-22"
+
+  - name: kwsdisplay + Grafana backup
+    source: burndev cron
+    target: synology /volume1/homelab/backups
+    schedule: daily
+    state: running
+    verified: "2026-10-22"
+
+  - name: repo mirror to NAS
+    source: scripts/sync-synology.sh
+    target: synology /volume1/homelab/repo
+    schedule: manual
+    state: last 2026-10-08
+    verified: "2026-10-22"
+
+  - name: repo push to GitHub
+    source: scripts/backup.sh
+    target: git@github.com:BurneyProMod/homelab.git
+    schedule: none
+    state: 4 commits unpushed on refactor branch
+    verified: "2026-10-22"
+
+  - name: Synology snapshots
+    source: DSM
+    target: /volume1
+    schedule: none
+    state: not configured
+    verified: "2026-10-22"
+
+  - name: off-site copy
+    source: any
+    target: none
+    state: none found; Hyper Backup not installed on DSM (its pkgctl unit fails). Open risk, user to decide target.
+    verified: "2026-12-12"

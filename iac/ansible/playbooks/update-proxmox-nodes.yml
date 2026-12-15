@@ -1,0 +1,257 @@
+---
+# Rolling apt dist-upgrade and reboot of the Proxmox nodes, one node at a time.
+#
+#   cd iac/ansible
+#   .venv/bin/ansible-playbook playbooks/update-proxmox-nodes.yml [--limit pve-gpu]
+#
+# The k3s VM on each node is reached as vm-<vmid> from inventory/homelab.py.
+#
+# Per node (order: pve-gpu, pve-exu, pve-core; reverse inventory order):
+#   1. Preflight: cluster quorate with every node online, no active tasks on
+#      the node, recent backups of every guest on it.
+#   2. Cordon and drain the k3s server VM on the node, if any.
+#   3. apt dist-upgrade with --force-confold (keeps local conffiles such as
+#      the tmpdir line in /etc/vzdump.conf).
+#   4. Reboot. pve-guests shuts guests down cleanly and starts onboot guests
+#      again; HA (shutdown_policy conditional) freezes HA guests in place.
+#   5. Wait for quorum and every node online, then for each guest that was
+#      running before to be running again (starts non-HA stragglers).
+#   6. Wait for the k3s node to be Ready, uncordon, wait for all pods.
+#   7. No failed systemd units, then the next node.
+#
+# Any failure stops the run before the next node (serial 1, any_errors_fatal).
+# A k3s node that was drained stays cordoned on failure; uncordon by hand.
+- name: Rolling Proxmox node update
+  hosts: proxmox
+  order: reverse_inventory
+  serial: 1
+  any_errors_fatal: true
+  remote_user: "{{ ansible_admin_user }}"
+  become: true
+  gather_facts: false
+  vars:
+    ansible_ssh_private_key_file: "{{ ansible_admin_key }}"
+    node_update_backup_max_age_hours: 28
+    node_update_require_fresh_backup: true
+    node_update_reboot_timeout: 1800
+    node_update_guest_start_timeout: 600
+    node_update_console_task_types: [vncshell, termproxy, spiceshell, vncproxy]
+    # k3s VMs on this node, from the live inventory (homelab.py).
+    node_k3s_vms: >-
+      {{ groups['proxmox_vms_running'] | default([])
+         | map('extract', hostvars) | selectattr('proxmox_node', 'equalto', inventory_hostname)
+         | selectattr('proxmox_guest_name', 'match', '^k3s-') | map(attribute='inventory_hostname') | list }}
+  tasks:
+    # ---------------------------------------------------------------- preflight
+    - name: Read cluster status
+      ansible.builtin.command: pvesh get /cluster/status --output-format json
+      register: cluster_status_pre
+      changed_when: false
+      check_mode: false
+
+    - name: Require quorum and every node online
+      ansible.builtin.assert:
+        that:
+          - cluster.quorate | default(0) | int == 1
+          - offline | length == 0
+        fail_msg: "Cluster not healthy: quorate={{ cluster.quorate | default('?') }}, offline nodes {{ offline }}"
+        quiet: true
+      vars:
+        status: "{{ cluster_status_pre.stdout | from_json }}"
+        cluster: "{{ status | selectattr('type', 'equalto', 'cluster') | first }}"
+        offline: "{{ status | selectattr('type', 'equalto', 'node') | rejectattr('online', 'equalto', 1) | map(attribute='name') | list }}"
+
+    - name: Read active tasks on the node
+      ansible.builtin.command: pvesh get /nodes/{{ inventory_hostname }}/tasks --source active --output-format json
+      register: active_tasks
+      changed_when: false
+      check_mode: false
+
+    - name: Require no running tasks (backups, migrations)
+      ansible.builtin.assert:
+        that: blocking | length == 0
+        fail_msg: "Active tasks on {{ inventory_hostname }}: {{ blocking }}"
+        quiet: true
+      vars:
+        # Open consoles do not block; the reboot closes them (reported below).
+        blocking: >-
+          {{ active_tasks.stdout | from_json | map(attribute='type')
+             | reject('in', node_update_console_task_types) | list }}
+
+    - name: Report open consoles that the reboot will close
+      ansible.builtin.debug:
+        msg: >-
+          Open console sessions on {{ inventory_hostname }} will be closed by the reboot:
+          {{ active_tasks.stdout | from_json | selectattr('type', 'in', node_update_console_task_types)
+             | map(attribute='user') | zip(active_tasks.stdout | from_json | selectattr('type', 'in', node_update_console_task_types) | map(attribute='type')) | map('join', ' ') | list }}
+      when: active_tasks.stdout | from_json | selectattr('type', 'in', node_update_console_task_types) | list | length > 0
+
+    - name: Read guests on the node
+      ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+      register: guests_pre
+      changed_when: false
+      check_mode: false
+
+    - name: Record running guests on the node
+      ansible.builtin.set_fact:
+        node_running_guests: >-
+          {{ guests_pre.stdout | from_json | selectattr('node', 'equalto', inventory_hostname)
+             | selectattr('status', 'equalto', 'running') | list }}
+        node_all_vmids: >-
+          {{ guests_pre.stdout | from_json | selectattr('node', 'equalto', inventory_hostname)
+             | map(attribute='vmid') | list }}
+
+    - name: Show what will restart
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: running guests
+          {{ node_running_guests | map(attribute='vmid') | map('string') | zip(node_running_guests | map(attribute='name')) | map('join', ' ') | list }};
+          k3s VMs {{ node_k3s_vms }}
+
+    - name: Check backup freshness of the node's guests
+      ansible.builtin.command:
+        argv: >-
+          {{ ['python3', playbook_dir ~ '/../../../scripts/check-backup-freshness.py',
+              '--ssh', ansible_admin_user ~ '@' ~ inventory_hostname,
+              '--ssh-opt=-i', '--ssh-opt=' ~ ansible_admin_key,
+              '--max-age-hours', node_update_backup_max_age_hours | string]
+             + (node_all_vmids | map('string') | map('regex_replace', '^', '--vmid=') | list) }}
+      delegate_to: localhost
+      become: false
+      register: node_backups
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when:
+        - node_update_require_fresh_backup | bool
+        - node_all_vmids | length > 0
+
+    - name: Require recent backups
+      ansible.builtin.assert:
+        that: node_backups.rc == 0
+        fail_msg: "{{ node_backups.stdout_lines | default([]) + node_backups.stderr_lines | default([]) }}"
+        quiet: true
+      when: node_backups is not skipped and node_backups.rc is defined
+
+    - name: Read failed units before the update
+      ansible.builtin.command: systemctl list-units --state=failed --no-legend --plain
+      register: node_failed_pre
+      changed_when: false
+      check_mode: false
+
+    # ------------------------------------------------------------------ drain
+    - name: Drain the k3s node(s) on this Proxmox node
+      ansible.builtin.include_tasks: tasks/k3s-drain-remote.yml
+      loop: "{{ node_k3s_vms }}"
+      loop_control:
+        loop_var: k3s_vm
+
+    # ---------------------------------------------------------------- upgrade
+    - name: Update the apt package index
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Dist-upgrade, keeping local config files
+      ansible.builtin.apt:
+        upgrade: dist
+        dpkg_options: force-confold,force-confdef
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      register: node_upgrade
+
+    # ----------------------------------------------------------------- reboot
+    - name: Reboot the node
+      ansible.builtin.reboot:
+        reboot_timeout: "{{ node_update_reboot_timeout }}"
+        msg: "Rebooting for Proxmox package updates (Ansible)"
+
+    - name: Wait for quorum and every node online
+      ansible.builtin.command: pvesh get /cluster/status --output-format json
+      register: cluster_status_post
+      until: >-
+        cluster_status_post.rc == 0
+        and ((cluster_status_post.stdout | from_json | selectattr('type', 'equalto', 'cluster') | first).quorate | default(0) | int == 1)
+        and ((cluster_status_post.stdout | from_json | selectattr('type', 'equalto', 'node') | rejectattr('online', 'equalto', 1) | list) | length == 0)
+      retries: 60
+      delay: 10
+      changed_when: false
+      check_mode: false
+
+    - name: Wait for onboot guest start-up to finish
+      ansible.builtin.command: systemctl show pve-guests -p ActiveState --value
+      register: pve_guests_state
+      until: pve_guests_state.stdout == "active"
+      retries: 60
+      delay: 10
+      changed_when: false
+      check_mode: false
+
+    - name: Wait for every previously running guest to run again
+      ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+      register: guests_post
+      until: >-
+        (guests_post.stdout | from_json | selectattr('status', 'equalto', 'running')
+         | map(attribute='vmid') | list | intersect(node_running_guests | map(attribute='vmid') | list) | length)
+        == (node_running_guests | length)
+      retries: "{{ (node_update_guest_start_timeout / 10) | int }}"
+      delay: 10
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+    - name: Start non-HA guests that did not come back
+      ansible.builtin.command: >-
+        {{ 'pct' if item.type == 'lxc' else 'qm' }} start {{ item.vmid }}
+      loop: "{{ node_running_guests }}"
+      loop_control:
+        label: "{{ item.vmid }} {{ item.name }}"
+      when:
+        - not ansible_check_mode
+        - item.vmid not in (guests_post.stdout | from_json | selectattr('status', 'equalto', 'running') | map(attribute='vmid') | list)
+        - not item.hastate | default('')
+
+    - name: Require every previously running guest to be running
+      ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+      register: guests_final
+      until: >-
+        (guests_final.stdout | from_json | selectattr('status', 'equalto', 'running')
+         | map(attribute='vmid') | list | intersect(node_running_guests | map(attribute='vmid') | list) | length)
+        == (node_running_guests | length)
+      retries: 18
+      delay: 10
+      changed_when: false
+      check_mode: false
+
+    # ---------------------------------------------------------------- restore
+    - name: Return the k3s node(s) to service
+      ansible.builtin.include_tasks: tasks/k3s-restore-remote.yml
+      loop: "{{ node_k3s_vms }}"
+      loop_control:
+        loop_var: k3s_vm
+
+    # ----------------------------------------------------------------- verify
+    - name: Read versions after the update
+      ansible.builtin.shell: pveversion; uname -r
+      register: node_versions
+      changed_when: false
+      check_mode: false
+
+    - name: Show versions
+      ansible.builtin.debug:
+        msg: "{{ node_versions.stdout_lines }}"
+
+    - name: Read failed units after the update
+      ansible.builtin.command: systemctl list-units --state=failed --no-legend --plain
+      register: node_failed_post
+      changed_when: false
+      check_mode: false
+
+    - name: Fail on new failed units
+      ansible.builtin.assert:
+        that: new_failed | length == 0
+        fail_msg: "New failed units on {{ inventory_hostname }}: {{ new_failed }}"
+        quiet: true
+      vars:
+        new_failed: >-
+          {{ node_failed_post.stdout_lines | map('split') | map('first') | list
+             | difference(node_failed_pre.stdout_lines | map('split') | map('first') | list) }}

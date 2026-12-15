@@ -1,0 +1,155 @@
+---
+- name: Assert that the guest uses apt
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == "Debian"
+      - ansible_pkg_mgr == "apt"
+    fail_msg: "Only Debian-family guests with apt are supported."
+    quiet: true
+  when: proxmox_guest_update_apt | bool
+
+- name: Check for the Docker CLI
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: docker_binary
+  when: proxmox_guest_update_compose | bool
+
+- name: Check the Docker service state
+  ansible.builtin.command: systemctl is-active docker
+  register: docker_service
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  when:
+    - proxmox_guest_update_compose | bool
+    - docker_binary.stat.exists
+
+- name: Stop when Docker is unhealthy
+  ansible.builtin.fail:
+    msg: >-
+      Docker is {{ docker_service.stdout }} on this guest. Repair Docker before
+      updating so the run cannot leave package and container updates half-finished.
+  when:
+    - proxmox_guest_update_compose | bool
+    - docker_binary.stat.exists
+    - docker_service.stdout in ["activating", "failed"]
+
+- name: Discover running Compose projects
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - "{{ proxmox_guest_update_docker_timeout }}"
+      - docker
+      - compose
+      - ls
+      - --format
+      - json
+  register: compose_projects
+  check_mode: false
+  changed_when: false
+  when:
+    - proxmox_guest_update_compose | bool
+    - docker_binary.stat.exists
+    - docker_service.stdout == "active"
+
+- name: Record failed systemd units before updates
+  ansible.builtin.command: systemctl list-units --state=failed --no-legend --plain
+  register: pre_failed_units
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Update the apt package index
+  ansible.builtin.apt:
+    update_cache: true
+  when: proxmox_guest_update_apt | bool
+
+- name: Upgrade apt packages
+  ansible.builtin.apt:
+    upgrade: dist
+  register: apt_upgrade
+  when: proxmox_guest_update_apt | bool
+
+- name: Check whether a reboot is required
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: reboot_required
+
+- name: Report a pending reboot
+  ansible.builtin.debug:
+    msg: "Package updates require a reboot; no automatic reboot was requested."
+  when: reboot_required.stat.exists
+
+- name: Update running Compose projects
+  community.docker.docker_compose_v2:
+    project_name: "{{ item.Name }}"
+    project_src: "{{ item.ConfigFiles.split(',') | first | dirname }}"
+    files: "{{ item.ConfigFiles.split(',') | map('basename') | list }}"
+    state: present
+    pull: always
+    recreate: auto
+    remove_orphans: false
+    remove_volumes: false
+    wait: true
+    wait_timeout: "{{ proxmox_guest_update_compose_wait_timeout }}"
+  loop: "{{ compose_projects.stdout | from_json }}"
+  loop_control:
+    label: "{{ item.Name }}"
+  when:
+    - proxmox_guest_update_compose | bool
+    - docker_binary.stat.exists
+    - docker_service.stdout == "active"
+
+- name: Read updated Compose container states
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - "{{ proxmox_guest_update_docker_timeout }}"
+      - docker
+      - ps
+      - --filter
+      - "label=com.docker.compose.project={{ item.Name }}"
+      - --format
+      - "{{ '{{ json . }}' }}"
+  register: compose_container_states
+  check_mode: false
+  changed_when: false
+  loop: "{{ compose_projects.stdout | from_json }}"
+  loop_control:
+    label: "{{ item.Name }}"
+  when:
+    - proxmox_guest_update_compose | bool
+    - docker_binary.stat.exists
+    - docker_service.stdout == "active"
+
+- name: Verify that every updated project has running containers
+  ansible.builtin.assert:
+    that:
+      - item.stdout_lines | length > 0
+    fail_msg: "Compose project {{ item.item.Name }} has no running containers after the update."
+    quiet: true
+  loop: "{{ compose_container_states.results }}"
+  loop_control:
+    label: "{{ item.item.Name }}"
+  when:
+    - proxmox_guest_update_compose | bool
+    - docker_binary.stat.exists
+    - docker_service.stdout == "active"
+
+- name: Record failed systemd units after updates
+  ansible.builtin.command: systemctl list-units --state=failed --no-legend --plain
+  register: post_failed_units
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Fail when updates caused new systemd unit failures
+  ansible.builtin.assert:
+    that:
+      - new_failed_units | length == 0
+    fail_msg: "New failed systemd units after update: {{ new_failed_units | join(', ') }}"
+    quiet: true
+  vars:
+    new_failed_units: >-
+      {{ post_failed_units.stdout_lines | map('split') | map('first') | list
+         | difference(pre_failed_units.stdout_lines | map('split') | map('first') | list) }}

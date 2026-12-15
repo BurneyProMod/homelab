@@ -1,0 +1,34 @@
+loki.relabel "syslog" {
+  forward_to = [loki.write.local.receiver]
+
+  rule {
+    action = "labelmap"
+    regex = "__syslog_message_(hostname|app_name|severity|facility)"
+  }
+  rule {
+    action = "labeldrop"
+    regex = "__syslog_connection_.*|__syslog_message_proc_id|__syslog_message_msg_id|__syslog_message_msg_counter|__syslog_message_sequence|__syslog_message_sd_.*"
+  }
+}
+
+loki.source.syslog "burndev" {
+  listener {
+    address       = "0.0.0.0:1514"
+    protocol      = "tcp"
+    syslog_format = "rfc3164"
+    idle_timeout  = "24h"
+  }
+  listener {
+    address       = "0.0.0.0:1514"
+    protocol      = "udp"
+    syslog_format = "rfc3164"
+  }
+  forward_to     = [loki.write.local.receiver]
+  relabel_rules  = loki.relabel.syslog.rules
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

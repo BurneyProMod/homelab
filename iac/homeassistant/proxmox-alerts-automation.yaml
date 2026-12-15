@@ -1,0 +1,29 @@
+# Home Assistant automation for Proxmox notification target "ha-proxmox-alerts".
+#
+# Proxmox (matcher "ha-backup-failures": type=vzdump, severity=error) POSTs
+#   {"title", "message", "severity", "timestamp", "fields": {...}}
+# to http://homeassistant.lan:8123/api/webhook/<id>.
+#
+# Install: Settings -> Automations -> Create -> Edit in YAML, paste this, then
+#   1. replace WEBHOOK_ID with HA_PROXMOX_WEBHOOK_ID from secrets/homelab.env
+#      (never commit the real id: HA webhooks are unauthenticated, the id is the secret);
+#   2. replace notify.REPLACE_ME with the notify service that should receive it
+#      (e.g. notify.mobile_app_<your_phone>).
+# Test from any Proxmox node:
+#   pvesh create /cluster/notifications/targets/ha-proxmox-alerts/test
+alias: Proxmox backup failure alert
+description: Notification from the Proxmox ha-proxmox-alerts webhook target
+mode: queued
+triggers:
+  - trigger: webhook
+    webhook_id: WEBHOOK_ID
+    allowed_methods: [POST]
+    local_only: true
+actions:
+  - action: notify.REPLACE_ME
+    data:
+      title: "Proxmox: {{ trigger.json.title | default('notification') }}"
+      message: >-
+        {{ trigger.json.severity | default('') | upper }} on
+        {{ trigger.json.fields.hostname | default('cluster') }}:
+        {{ (trigger.json.message | default(''))[:500] }}

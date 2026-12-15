@@ -1,0 +1,2 @@
+# The controller itself.
+ansible_connection: local

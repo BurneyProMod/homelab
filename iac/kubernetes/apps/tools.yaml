@@ -1,0 +1,423 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: code-server
+  namespace: tools
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: code-server
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: code-server
+    spec:
+      containers:
+      - env:
+        - name: PUID
+          value: '1000'
+        - name: PGID
+          value: '1000'
+        - name: TZ
+          value: America/Chicago
+        - name: PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: PASSWORD
+              name: code-server-secret
+        - name: SUDO_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: SUDO_PASSWORD
+              name: code-server-secret
+        image: lscr.io/linuxserver/code-server:4.96.4
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: 8443
+          timeoutSeconds: 1
+        name: code-server
+        ports:
+        - containerPort: 8443
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8443
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: '1'
+            memory: 1Gi
+          requests:
+            cpu: 50m
+            memory: 256Mi
+        volumeMounts:
+        - mountPath: /config
+          name: data
+      securityContext: {}
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: code-server-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kanboard
+  namespace: tools
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kanboard
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: kanboard
+    spec:
+      containers:
+      - image: kanboard/kanboard:v1.2.43
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: kanboard
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: 300m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        volumeMounts:
+        - mountPath: /var/www/app/data
+          name: data
+          subPath: data
+        - mountPath: /var/www/app/plugins
+          name: data
+          subPath: plugins
+      securityContext: {}
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: kanboard-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: omni-tools
+  namespace: tools
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: omni-tools
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: omni-tools
+    spec:
+      containers:
+      - image: iib0011/omni-tools:0.6.0
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: omni-tools
+        ports:
+        - containerPort: 80
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 80
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: 300m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+      securityContext: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trilium
+  namespace: tools
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trilium
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: trilium
+    spec:
+      containers:
+      - command:
+        - node
+        - /usr/src/app/main.cjs
+        env:
+        - name: TRILIUM_PORT
+          value: '8080'
+        image: triliumnext/notes:v0.95.0
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 15
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: trilium
+        ports:
+        - containerPort: 8080
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: 500m
+            memory: 1Gi
+          requests:
+            cpu: 50m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          runAsGroup: 1000
+          runAsUser: 1000
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - mountPath: /home/node/trilium-data
+          name: data
+      securityContext:
+        fsGroup: 1000
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: trilium-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: code-server-svc
+  namespace: tools
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - nodePort: 30082
+    port: 80
+    protocol: TCP
+    targetPort: 8443
+  selector:
+    app: code-server
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kanboard-svc
+  namespace: tools
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - nodePort: 30083
+    port: 80
+    protocol: TCP
+    targetPort: 80
+  selector:
+    app: kanboard
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: omni-tools-svc
+  namespace: tools
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - nodePort: 30084
+    port: 80
+    protocol: TCP
+    targetPort: 80
+  selector:
+    app: omni-tools
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trilium-svc
+  namespace: tools
+spec:
+  externalTrafficPolicy: Cluster
+  ports:
+  - nodePort: 30081
+    port: 80
+    protocol: TCP
+    targetPort: 8080
+  selector:
+    app: trilium
+  type: NodePort
+---
+apiVersion: v1
+data:
+  config.php: '<?php
+
+    defined(''ENABLE_URL_REWRITE'') or define(''ENABLE_URL_REWRITE'', true);
+
+    defined(''LOG_DRIVER'') or define(''LOG_DRIVER'', ''system'');
+
+    define(''LDAP_AUTH'', true);
+
+    define(''LDAP_SERVER'', ''192.168.1.60'');
+
+    define(''LDAP_PORT'', 3890);
+
+    define(''LDAP_BIND_TYPE'', ''proxy'');
+
+    define(''LDAP_USERNAME'', ''uid=svc_authentik,ou=people,dc=burndev,dc=lan'');
+
+    define(''LDAP_PASSWORD'', getenv(''KANBOARD_LDAP_PASSWORD''));
+
+    define(''LDAP_USER_BASE_DN'', ''ou=people,dc=burndev,dc=lan'');
+
+    define(''LDAP_USER_FILTER'', ''(&(objectClass=inetOrgPerson)(uid=%s))'');
+
+    define(''LDAP_USER_ATTRIBUTE_USERNAME'', ''uid'');
+
+    define(''LDAP_USER_ATTRIBUTE_FULLNAME'', ''cn'');
+
+    define(''LDAP_USER_ATTRIBUTE_EMAIL'', ''mail'');
+
+    define(''LDAP_GROUP_ADMIN_DN'', ''cn=admins,ou=groups,dc=burndev,dc=lan'');
+
+    define(''LDAP_GROUP_USER_FILTER'', ''(&(objectClass=groupOfUniqueNames)(member=uid=%s,ou=people,dc=burndev,dc=lan))'');
+
+    '
+kind: ConfigMap
+metadata:
+  name: kanboard-config
+  namespace: tools
+---
+apiVersion: v1
+data:
+  nginx.conf: "user nginx;\nworker_processes 1;\npid /var/run/nginx.pid;\nevents { worker_connections 1024; }\nhttp {\n    include       /etc/nginx/mime.types;\n    default_type  application/octet-stream;\n    sendfile      on;\n    tcp_nopush    on;\n    keepalive_timeout 65;\n    server_tokens off;\n    access_log    off;\n    error_log     /dev/stderr;\n    server {\n        listen       80;\n        server_name  localhost;\n        index        index.php;\n        root         /var/www/app;\n        client_max_body_size 32M;\n        location / {\n            try_files $uri $uri/ /index.php$is_args$args;\n        }\n        location ~ \\.php$ {\n            try_files $uri =404;\n            fastcgi_split_path_info ^(.+\\.php)(/.+)$;\n            fastcgi_pass unix:/var/run/php-fpm.sock;\n            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n            fastcgi_index index.php;\n            include /etc/nginx/fastcgi_params;\n            fastcgi_param SERVER_NAME\
+    \ $host;\n        }\n        location ~ /data { return 404; }\n        location ~* ^.+\\.(log|sqlite)$ { return 404; }\n        location ~ /\\.ht { return 404; }\n    }\n    gzip on;\n    gzip_comp_level 3;\n    gzip_vary on;\n    gzip_types text/javascript application/javascript application/json text/xml application/xml application/rss+xml text/css text/plain;\n}\n"
+kind: ConfigMap
+metadata:
+  name: kanboard-nginx
+  namespace: tools
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: code-server-data
+  namespace: tools
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: local-path
+  volumeMode: Filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kanboard-data
+  namespace: tools
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-path
+  volumeMode: Filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trilium-data
+  namespace: tools
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-path
+  volumeMode: Filesystem

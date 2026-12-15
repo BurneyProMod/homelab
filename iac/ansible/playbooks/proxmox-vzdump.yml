@@ -1,0 +1,53 @@
+# Node-local vzdump settings for the Proxmox nodes (/etc/vzdump.conf).
+#
+#   ansible-playbook playbooks/proxmox-vzdump.yml --check --diff
+#   ansible-playbook playbooks/proxmox-vzdump.yml --diff
+#
+# tmpdir: LXCs whose rootfs is on NFS (synology-ha) cannot be snapshotted, so
+# vzdump falls back to suspend mode and stages a copy in tmpdir. Without a
+# local tmpdir it stages on the NFS dump directory, where unprivileged tar gets
+# "Permission denied" and every such backup fails (2026-11 to 2026-12-11).
+#
+# Backup jobs, retention and notification targets/matchers live in the
+# cluster-wide /etc/pve and are not managed here.
+- name: Configure vzdump on Proxmox nodes
+  hosts: proxmox
+  remote_user: "{{ ansible_admin_user }}"
+  become: true
+  vars:
+    ansible_ssh_private_key_file: "{{ ansible_admin_key }}"
+    vzdump_tmpdir: /var/tmp
+    # Headroom over the largest container on the node (staging excludes some
+    # paths, so its real size is at most the container's used space).
+    vzdump_tmpdir_headroom_bytes: "{{ 5 * 1024 ** 3 }}"
+  tasks:
+    - name: Read free space in the staging directory
+      ansible.builtin.command: df --output=avail -B1 {{ vzdump_tmpdir }}
+      register: tmpdir_free
+      changed_when: false
+      check_mode: false
+
+    - name: Read container disk usage on this node
+      ansible.builtin.command: pvesh get /nodes/{{ inventory_hostname }}/lxc --output-format json
+      register: node_lxcs
+      changed_when: false
+      check_mode: false
+
+    - name: Require room to stage the largest container
+      vars:
+        free_bytes: "{{ tmpdir_free.stdout_lines[-1] | trim | int }}"
+        largest_bytes: "{{ (node_lxcs.stdout | from_json | map(attribute='disk', default=0) | list + [0]) | max }}"
+      ansible.builtin.assert:
+        that: free_bytes | int >= largest_bytes | int + vzdump_tmpdir_headroom_bytes | int
+        fail_msg: >-
+          {{ vzdump_tmpdir }} has {{ (free_bytes | int / 1024 ** 3) | round(1) }}G free; the largest
+          container here uses {{ (largest_bytes | int / 1024 ** 3) | round(1) }}G, so suspend-mode
+          backups could fill the node's root disk.
+        quiet: true
+
+    - name: Stage suspend-mode backups on local disk
+      ansible.builtin.lineinfile:
+        path: /etc/vzdump.conf
+        regexp: '^#?\s*tmpdir:'
+        line: "tmpdir: {{ vzdump_tmpdir }}"
+        backup: true

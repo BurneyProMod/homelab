@@ -1,0 +1,218 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Reallocated sectors \u2014 current & change over range",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "scrutiny-influx"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "scrutiny-influx"
+          },
+          "query": "import \"dict\"\nlabels = dict.fromList(pairs: [\n  {key: \"a77aa772-e55f-5cd5-a293-9a5d7d170a04\", value: \"burndev sda\"},\n  {key: \"10fe1bdd-a55d-5a2b-83fd-122c52627a0c\", value: \"burndev sdb\"},\n  {key: \"2b3f3c94-8c27-5732-a03d-b276ab4c10aa\", value: \"burndev sdc\"},\n  {key: \"e580be86-97b6-5b57-bae9-76a8753dff60\", value: \"burndev sdd\"},\n  {key: \"a3d595f5-6394-5573-abfa-48721bb09027\", value: \"burndev sde\"},\n  {key: \"96bcf926-7f07-5ea8-a8bd-085d694d5ee3\", value: \"burndev sdf\"},\n  {key: \"17e94189-e3c8-5783-b514-ad58a504c061\", value: \"pve-core nvme0\"},\n  {key: \"85614a86-0196-5b07-8441-a461c623b5a5\", value: \"pve-exu nvme0\"},\n  {key: \"43134500-80c0-5681-86a9-16518b3927d9\", value: \"pve-gpu sda\"},\n  {key: \"f9346293-6d61-5fb2-8421-90ef746d1ece\", value: \"synology nvme0\"},\n  {key: \"40cbbdd8-4eb5-5cfa-9eec-2d5b573e09fc\", value: \"synology sda\"},\n  {key: \"71f008c9-25d6-5cee-b281-0a5245980a17\", value: \"synology sdb\"},\n  {key: \"0ce84ec0-416d-50a0-b52f-1e3a63ee0b97\", value: \"synology sdc\"},\n  {key: \"cbfdca71-58d8-5e40-a662-6944e3be842a\", value: \"synology sdd\"}\n])\ndata = from(bucket: \"metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"smart\" and r._field == \"attr.5.raw_value\")\n  |> aggregateWindow(every: 6h, fn: last, createEmpty: false)\n  |> group(columns: [\"scrutiny_uuid\"])\nfirst = data |> first()\nlast = data |> last()\njoin(tables: {first: first, last: last}, on: [\"scrutiny_uuid\"])\n  |> map(fn: (r) => ({r with current: r._value_last, delta: r._value_last - r._value_first}))\n  |> map(fn: (r) => ({r with device: dict.get(dict: labels, key: r.scrutiny_uuid, default: r.scrutiny_uuid)}))\n  |> keep(columns: [\"device\", \"current\", \"delta\", \"scrutiny_uuid\"])\n",
+          "queryType": "flux",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "delta"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Change"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.01
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "current"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Reallocated"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "device"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Drive"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "scrutiny_uuid"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Change",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Reallocated sectors history",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "scrutiny-influx"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "scrutiny-influx"
+          },
+          "query": "import \"dict\"\nlabels = dict.fromList(pairs: [\n  {key: \"a77aa772-e55f-5cd5-a293-9a5d7d170a04\", value: \"burndev sda\"},\n  {key: \"10fe1bdd-a55d-5a2b-83fd-122c52627a0c\", value: \"burndev sdb\"},\n  {key: \"2b3f3c94-8c27-5732-a03d-b276ab4c10aa\", value: \"burndev sdc\"},\n  {key: \"e580be86-97b6-5b57-bae9-76a8753dff60\", value: \"burndev sdd\"},\n  {key: \"a3d595f5-6394-5573-abfa-48721bb09027\", value: \"burndev sde\"},\n  {key: \"96bcf926-7f07-5ea8-a8bd-085d694d5ee3\", value: \"burndev sdf\"},\n  {key: \"17e94189-e3c8-5783-b514-ad58a504c061\", value: \"pve-core nvme0\"},\n  {key: \"85614a86-0196-5b07-8441-a461c623b5a5\", value: \"pve-exu nvme0\"},\n  {key: \"43134500-80c0-5681-86a9-16518b3927d9\", value: \"pve-gpu sda\"},\n  {key: \"f9346293-6d61-5fb2-8421-90ef746d1ece\", value: \"synology nvme0\"},\n  {key: \"40cbbdd8-4eb5-5cfa-9eec-2d5b573e09fc\", value: \"synology sda\"},\n  {key: \"71f008c9-25d6-5cee-b281-0a5245980a17\", value: \"synology sdb\"},\n  {key: \"0ce84ec0-416d-50a0-b52f-1e3a63ee0b97\", value: \"synology sdc\"},\n  {key: \"cbfdca71-58d8-5e40-a662-6944e3be842a\", value: \"synology sdd\"}\n])\nfrom(bucket: \"metrics\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"smart\" and r._field == \"attr.5.raw_value\")\n  |> aggregateWindow(every: 6h, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({r with device: dict.get(dict: labels, key: r.scrutiny_uuid, default: r.scrutiny_uuid)}))\n  |> group(columns: [\"device\"])\n  |> keep(columns: [\"_time\", \"_value\", \"device\"])\n",
+          "queryType": "flux",
+          "intervalMs": 1000,
+          "maxDataPoints": 43200
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [
+    "scrutiny",
+    "smart"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "",
+  "title": "Drive SMART Health",
+  "uid": "drive-smart-health",
+  "version": 1,
+  "weekStart": ""
+}
