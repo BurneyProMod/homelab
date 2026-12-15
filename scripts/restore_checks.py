@@ -3,6 +3,8 @@
 
   verify POINT_DIR
       Check every target where it lies; nothing is written.
+  owners DIR
+      Check that DIR/.owners is well formed and names only paths inside DIR.
   drill SNAP_ROOT POINT TARGET WORK STATUS_FILE
       Copy one target ("" = this month's in rotation) into WORK, apply the
       recorded owners there (as root), run the same checks on the copy and
@@ -61,18 +63,43 @@ def data_dirs(name, directory):
     return dirs
 
 
+def plain_relative(rel):
+    """A relative path with no empty, "." or ".." component."""
+    return all(p not in ("", ".", "..") for p in rel.split("/"))
+
+
+def read_owners(directory):
+    """(rows, "") from directory/.owners, or ([], why it cannot be used).
+
+    Ownership is applied to these paths as root, so every row is checked before
+    any is used: each must stay inside the directory, also through symlinks
+    (the last component may be one: it is never followed)."""
+    if os.path.islink(directory):
+        return [], "is a symlink"
+    manifest = os.path.join(directory, ".owners")
+    if not os.path.isfile(manifest):
+        return [], "has no .owners manifest"
+    base = os.path.realpath(directory)
+    rows = []
+    with open(manifest, newline="\n", errors="surrogateescape") as f:
+        for number, line in enumerate(f, 1):
+            fields = line.rstrip("\n").split("|", 3)
+            if len(fields) != 4 or not (fields[0].isdecimal() and fields[1].isdecimal()):
+                return [], f".owners line {number} is malformed"
+            uid, gid, _, rel = fields
+            if rel and not (plain_relative(rel) and os.path.realpath(os.path.dirname(os.path.join(directory, rel)))
+                            == os.path.normpath(os.path.join(base, os.path.dirname(rel)))):
+                return [], f".owners line {number} names a path outside the directory"
+            rows.append((int(uid), int(gid), rel))
+    return (rows, "") if rows else ([], ".owners is empty")
+
+
 def check_owners(name, directory, label, restored):
     """Every path .owners lists is there. On a restored copy also give each its
     owner (possible only as root) and check that it has it."""
-    manifest = os.path.join(directory, ".owners")
-    if not os.path.isfile(manifest):
-        return [], [f"{name}: {label} has no .owners manifest"]
-    rows = []
-    with open(manifest, errors="replace") as f:
-        for line in f:
-            parts = line.rstrip("\n").split("|", 3)
-            if len(parts) == 4:
-                rows.append((parts[0], parts[1], parts[3]))
+    rows, unusable = read_owners(directory)
+    if unusable:
+        return [], [f"{name}: {label} {unusable}"]
     missing = wrong = 0
     for uid, gid, rel in rows:
         path = os.path.join(directory, rel) if rel else directory
@@ -80,9 +107,9 @@ def check_owners(name, directory, label, restored):
             missing += 1
         elif restored:
             if os.geteuid() == 0:
-                os.lchown(path, int(uid), int(gid))
+                os.lchown(path, uid, gid)
             st = os.lstat(path)
-            wrong += (st.st_uid, st.st_gid) != (int(uid), int(gid))
+            wrong += (st.st_uid, st.st_gid) != (uid, gid)
     problems = []
     if missing:
         problems.append(f"{name}: {label}: {missing} of {len(rows)} path(s) in .owners are absent")
@@ -93,12 +120,28 @@ def check_owners(name, directory, label, restored):
     return ([] if problems else [f"{label}: {len(rows)} path(s) {verdict}"]), problems
 
 
-def check_target(name, directory, label, restored=False):
-    """(number of things checked, passed, problems) for one target's copy."""
+def absent_parts(name, directory, label, expected):
+    """What the backup recorded as part of this copy and is not there."""
+    out = []
+    for part in expected:
+        if part != "." and not (isinstance(part, str) and plain_relative(part)):
+            out.append(f"{name}: SNAPSHOT.json records an unusable path")
+            continue
+        path = os.path.join(directory, part)
+        there = os.path.isfile(path) if part.startswith("sqlite_") else os.path.isdir(path)
+        if not there:
+            out.append(f"{name}: {label}/{part} is recorded in SNAPSHOT.json and absent")
+    return out
+
+
+def check_target(name, directory, label, expected=None, restored=False):
+    """(number of things checked, passed, problems) for one target's copy.
+    expected is the copy's "parts" in SNAPSHOT.json; points made before those
+    were recorded have none, and only what is there can be checked."""
     if name.startswith("postgres:"):
         passed, problems = check_dump(name, directory)
         return 1, passed, problems
-    count, passed, problems = 0, [], []
+    count, passed, problems = 0, [], absent_parts(name, directory, label, expected or [])
     for snap in sorted(s for s in os.listdir(directory) if s.startswith("sqlite_")):
         for f in sorted(os.listdir(os.path.join(directory, snap))):
             count += 1
@@ -113,13 +156,15 @@ def check_target(name, directory, label, restored=False):
         count += 1
         passed += ok
         problems += bad
+    if not count and not problems:
+        problems.append(f"{name}: nothing restorable was found (no .owners, no SQLite snapshot)")
     return count, passed, problems
 
 
 def verify(root):
     with open(os.path.join(root, "SNAPSHOT.json")) as f:
         meta = json.load(f)
-    problems, checked = [], 0
+    problems, checked, unrecorded = [], 0, 0
     for name, t in sorted(meta["targets"].items()):
         directory = os.path.join(root, t["dir"])
         if t["copy"] == "missing":
@@ -127,11 +172,15 @@ def verify(root):
         elif not os.path.isdir(directory):
             problems.append(f"{name}: {t['dir']} is absent")
         else:
-            count, _, bad = check_target(name, directory, t["dir"])
+            unrecorded += "parts" not in t and not name.startswith("postgres:")
+            count, _, bad = check_target(name, directory, t["dir"], t.get("parts"))
             checked += count
             problems += bad
     for p in problems:
         print(f"PROBLEM {p}")
+    if unrecorded:
+        print(f"NOTE {unrecorded} target(s) record no expected contents (an older point): "
+              "something missing as a whole cannot be detected")
     print(f"{os.path.basename(root)}: {checked} checked, {len(problems)} problem(s)")
     return 1 if problems else 0
 
@@ -196,9 +245,7 @@ def drill(snap_root, point, wanted, work, status_path):
         else:
             problems += restore_copy(target, src, work)
             if not problems:
-                _, passed, problems = check_target(target, work, t["dir"], restored=True)
-                if not passed and not problems:
-                    problems.append(f"{target}: nothing restorable was found (no .owners, no SQLite snapshot)")
+                _, passed, problems = check_target(target, work, t["dir"], t.get("parts"), restored=True)
     for c in passed:
         print(f"  ok   {c}")
     for p in problems:
@@ -215,6 +262,9 @@ def drill(snap_root, point, wanted, work, status_path):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["verify"] and len(sys.argv) == 3:
         sys.exit(verify(sys.argv[2]))
+    if sys.argv[1:2] == ["owners"] and len(sys.argv) == 3:
+        unusable = read_owners(sys.argv[2])[1]
+        sys.exit(f"restore-app-data: {sys.argv[2]} {unusable}" if unusable else 0)
     if sys.argv[1:2] == ["drill"] and len(sys.argv) == 7:
         sys.exit(drill(*sys.argv[2:]))
     sys.exit(__doc__)

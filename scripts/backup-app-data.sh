@@ -72,7 +72,7 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"; }
 # "targets" so monitoring can tell which target failed and when each last
 # succeeded.
 FAILURES=0
-declare -A FAILED_TARGETS=() T_SOURCE=() T_START=() T_END=() T_ARTIFACT=() T_ERRORS=() T_DIR=()
+declare -A FAILED_TARGETS=() T_SOURCE=() T_START=() T_END=() T_ARTIFACT=() T_ERRORS=() T_DIR=() T_PARTS=()
 TARGET_ORDER=()
 CUR_TARGET=""
 TOTAL_TARGETS=0
@@ -99,6 +99,10 @@ begin_target() { # name source dir(relative to BACKUP_ROOT)
   T_START["$1"]="$(date +%s)"
 }
 set_artifact() { [ -n "$CUR_TARGET" ] && T_ARTIFACT["$CUR_TARGET"]="$1"; return 0; }
+# expect_part rel: something the current target's copy must contain, relative
+# to the target dir. SNAPSHOT.json records these, so restore_checks.py can tell
+# that one is gone instead of only checking what survived.
+expect_part() { T_PARTS["$CUR_TARGET"]+="$1"$'\n'; }
 # mark_done dir: stamp a cleanly completed target. Monitoring reads the stamp
 # because rsync -a keeps source mtimes, so file times alone look stale.
 mark_done() {
@@ -392,6 +396,7 @@ backup_guests() {
     else
       for src in $sources; do
         dest="$base/$(dir_slug "$src")"
+        expect_part "$(dir_slug "$src")"
         log "  rsync $src -> $dest"
         $DRY_RUN && continue
         mkdir -p "$dest"
@@ -410,6 +415,7 @@ backup_guests() {
         # Anonymous volumes (64 hex chars) belong to no compose service.
         for v in $(grep -vE '^[0-9a-f]{64}$' <<< "$vols" || true); do
           vdest="$base/volumes/$v"
+          expect_part "volumes/$v"
           mkdir -p "$vdest"
           log "  volume $v"
           if ! rsync_from "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$vdest" 2>>"$LOG_FILE"; then
@@ -455,6 +461,7 @@ backup_standalone() {
         db="${src#sqlite:}"
         dest="$base/sqlite_$(dir_slug "$db")"
         snap=".cache/homelab-backup/$(basename "$db")"
+        expect_part "sqlite_$(dir_slug "$db")/$(basename "$db")"
         log "  sqlite snapshot $db -> $dest"
         $DRY_RUN && continue
         mkdir -p "$dest"
@@ -466,6 +473,7 @@ backup_standalone() {
         continue
       fi
       dest="$base/$(dir_slug "$src")"
+      expect_part "$(dir_slug "$src")"
       log "  rsync $src -> $dest"
       $DRY_RUN && continue
       mkdir -p "$dest"
@@ -552,6 +560,7 @@ backup_k3s() {
       dest="$BACKUP_ROOT/k8s/$label"
       begin_target "k3s:$label" "$target:/var/lib/rancher/k3s/storage" "k8s/$label"
       set_artifact "$dest"
+      expect_part .
       log "== k3s PVCs: $label ($target) =="
       if $DRY_RUN; then
         continue
@@ -621,7 +630,7 @@ snapshot_create() {
       src="$SNAP_ROOT/$prev/$dir"; kind="carried:$prev"
     else
       log "  WARN: $t has no good copy to put in recovery point $ts"
-      printf '%s\tmissing\t%s\n' "$t" "$dir" >> "$manifest"
+      printf '%s\tmissing\t%s\t\n' "$t" "$dir" >> "$manifest"
       continue
     fi
     mkdir -p "$stage/$dir"
@@ -634,16 +643,25 @@ snapshot_create() {
       rc=1
       break
     fi
-    printf '%s\t%s\t%s\n' "$t" "$kind" "$dir" >> "$manifest"
+    printf '%s\t%s\t%s\t%s\n' "$t" "$kind" "$dir" "$(printf '%s' "${T_PARTS[$t]:-}" | tr '\n' '\037')" >> "$manifest"
   done
   if [ "$rc" -eq 0 ]; then
-    python3 - "$manifest" "$stage/SNAPSHOT.json" "$ts" <<'PYEOF' || rc=1
+    python3 - "$manifest" "$stage/SNAPSHOT.json" "$ts" "${prev:+$SNAP_ROOT/$prev/SNAPSHOT.json}" <<'PYEOF' || rc=1
 import json, sys
+try:
+    previous = json.load(open(sys.argv[4]))["targets"]
+except (OSError, ValueError, KeyError):
+    previous = {}
 targets = {}
 for line in open(sys.argv[1]):
-    name, kind, d = line.rstrip("\n").split("\t")
+    name, kind, d, parts = line.rstrip("\n").split("\t")
     src, _, frm = kind.partition(":")
     targets[name] = {"copy": src, "dir": d, **({"from": frm} if frm else {})}
+    if src == "fresh":
+        targets[name]["parts"] = [p for p in parts.split("\x1f") if p]
+    elif src == "carried" and "parts" in previous.get(name, {}):
+        # A carried copy is the older one: expect what it held, not today's plan.
+        targets[name]["parts"] = previous[name]["parts"]
 json.dump({"name": sys.argv[3], "targets": targets}, open(sys.argv[2], "w"), indent=2)
 PYEOF
   fi

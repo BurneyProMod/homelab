@@ -251,3 +251,73 @@ test_postgres_drill_copies_only_the_newest_dump() {
   assert_file_contains "$FAKE_LOG" "--include=/cluster_"
   assert_file_lacks "$FAKE_LOG" "--include=/cluster_2000"
 }
+
+app1_copy() { echo "$(SNAPS)/$(point)/native/app1"; }
+
+test_verify_catches_a_lost_source_directory() {
+  backup_once
+  rm -rf "$(app1_copy)/srv_app1"
+  restore verify
+  assert_eq "$RC" 1 "$(cat "$SANDBOX/rout.log")"
+  assert_file_contains "$SANDBOX/rout.log" "native/app1/srv_app1 is recorded in SNAPSHOT.json and absent"
+  drill --target guest:app1
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "is recorded in SNAPSHOT.json and absent"
+}
+
+test_a_carried_copy_keeps_its_recorded_contents() {
+  backup_once
+  echo /srv/app1/ > "$SANDBOX/rsync-fail"
+  run_backup
+  rm "$SANDBOX/rsync-fail"
+  assert_eq "$(python3 -c 'import json,sys; t=json.load(open(sys.argv[1]))["targets"]["guest:app1"]; print(t["copy"], t["parts"])' \
+    "$(SNAPS)/$(point)/SNAPSHOT.json")" "carried ['srv_app1']"
+}
+
+test_verify_says_when_a_point_records_no_contents() {
+  backup_once
+  python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p))
+for t in d["targets"].values(): t.pop("parts", None)
+json.dump(d, open(p, "w"))' "$(SNAPS)/$(point)/SNAPSHOT.json"
+  restore verify
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/rout.log")"
+  assert_file_contains "$SANDBOX/rout.log" "record no expected contents"
+}
+
+test_verify_rejects_empty_and_malformed_manifests() {
+  backup_once
+  local o; o="$(app1_copy)/srv_app1/.owners"
+  cp "$o" "$SANDBOX/owners.good"
+  : > "$o"
+  restore verify
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "srv_app1 .owners is empty"
+  { cat "$SANDBOX/owners.good"; echo "root|0|f|data.txt"; } > "$o"
+  restore verify
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "is malformed"
+}
+
+test_owner_paths_must_stay_inside_the_directory() {
+  backup_once
+  local d o bad; d="$(app1_copy)/srv_app1"; o="$d/.owners"
+  cp "$o" "$SANDBOX/owners.good"
+  mkdir -p "$SANDBOX/outside"; : > "$SANDBOX/outside/f"
+  ln -s "$SANDBOX/outside" "$d/link"
+  for bad in "../../x" "$SANDBOX/outside/f" "link/f" "link/."; do
+    { cat "$SANDBOX/owners.good"; echo "65534|65534|f|$bad"; } > "$o"
+    drill --target guest:app1
+    assert_eq "$RC" 1 "drill: $bad"
+    assert_file_contains "$SANDBOX/rout.log" "names a path outside the directory"
+    : > "$FAKE_LOG"
+    restore restore latest guest:app1 /srv/app1 --apply
+    assert_eq "$RC" 1 "restore: $bad"
+    assert_file_contains "$SANDBOX/rout.log" "names a path outside the directory"
+    assert_eq "$(wc -l < "$FAKE_LOG")" 0 "remote calls for $bad"
+  done
+  assert_eq "$(stat -c %u "$SANDBOX/outside/f")" "$(id -u)"
+  # A symlink that is itself listed is fine: it is never followed.
+  { cat "$SANDBOX/owners.good"; echo "$(id -u)|$(id -g)|l|link"; } > "$o"
+  restore verify
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/rout.log")"
+}
