@@ -1,2 +1,0 @@
-pg_targets:
-  - {label: dbhost, container: db-1, user: app, scope: cluster}
