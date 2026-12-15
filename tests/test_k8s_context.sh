@@ -251,3 +251,13 @@ test_k8s_drift_wrong_cluster_is_2() {
   assert_eq "$RC" 2
   assert_file_contains "$SANDBOX/d.log" "is not the pinned homelab cluster"
 }
+
+test_missing_key_is_not_also_reported_ok() {
+  mkdir -p "$SANDBOX/kubeconfig"
+  echo SUDO_PASSWORD > "$SANDBOX/kubeconfig/homelab.keys"
+  k8s_drift
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/d.log" "DRIFT: secret tools/code-server-secret missing key PASSWORD"
+  assert_file_lacks "$SANDBOX/d.log" "OK: secret tools/code-server-secret"
+  assert_eq "$(count_calls 'get secret ')" 4
+}

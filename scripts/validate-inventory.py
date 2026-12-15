@@ -8,45 +8,28 @@ from pathlib import Path
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from inventory_policy import inventory_violations  # noqa: E402
+from inventory_policy import inventory_violations
 
 ROOT = Path(__file__).resolve().parents[1]
 
-FILES = [
-    Path("inventory/hosts.yml"),
-    Path("inventory/services.yml"),
-    Path("inventory/network.yml"),
-    Path("inventory/storage.yml"),
-    Path("inventory/backup.yml"),
-    Path("iac/ansible/requirements.yml"),
-    Path("iac/ansible/playbooks/update-proxmox.yml"),
-    Path("iac/ansible/roles/proxmox_guest_update/defaults/main.yml"),
-    Path("iac/ansible/roles/proxmox_guest_update/tasks/main.yml"),
-]
-
 
 def main() -> int:
-    failed = False
-    for f in FILES:
-        if not (ROOT / f).exists():
-            print(f"MISSING: {f}")
-            failed = True
-            continue
-        try:
-            with (ROOT / f).open() as fh:
-                yaml.safe_load(fh)
-            print(f"OK: {f}")
-        except Exception as exc:
-            print(f"FAIL: {f}: {exc}")
-            failed = True
-    if failed:
+    # Ansible YAML is covered by yamllint and ansible-lint.
+    inventory = {}
+    try:
+        for name in ("hosts", "network", "services", "storage", "backup"):
+            path = ROOT / "inventory" / f"{name}.yml"
+            inventory[name] = yaml.safe_load(path.read_text()) or {}
+        path = ROOT / "iac/docker/policy.yml"
+        policy = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        print(f"FAIL: {path}: {exc}")
         return 1
-    load = lambda f: yaml.safe_load((ROOT / f).read_text()) or {}  # noqa: E731
-    stateless = set((load("iac/docker/policy.yml").get("stateless_stacks") or {}))
-    problems = inventory_violations(load("inventory/hosts.yml"), load("inventory/network.yml"),
-                                    load("inventory/services.yml"), stateless,
-                                    load("inventory/storage.yml"))
+
+    problems = inventory_violations(
+        inventory["hosts"], inventory["network"], inventory["services"],
+        set(policy.get("stateless_stacks") or {}), inventory["storage"],
+    )
     for p in problems:
         print(f"FAIL: {p}")
     if problems:

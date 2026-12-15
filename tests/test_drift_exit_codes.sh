@@ -25,6 +25,7 @@ test_caddy_clean_is_0() {
   setup_caddy; caddy_drift
   assert_eq "$RC" 0 "$(cat "$SANDBOX/d.log")"
   assert_eq "$(grep -c '^OK' "$SANDBOX/d.log")" 14
+  assert_eq "$(count_calls 'ssh ')" 14
 }
 
 test_caddy_changed_or_missing_file_is_1() {
