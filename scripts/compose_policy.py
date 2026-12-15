@@ -1,5 +1,8 @@
 """Compose rules used by scripts/check-policy.py.
 
+env_example_violations(stack_dir): .env.example / tmpl.env.example list every
+variable the stack needs, with no credential values.
+
 unguarded_binds(doc, prefixes): binds whose host source is under one of the
 guarded mount prefixes (iac/docker/policy.yml guarded_mounts) but that would
 let Docker create the source when it is missing (short syntax, or long
@@ -8,6 +11,10 @@ syntax without bind.create_host_path: false).
 from __future__ import annotations
 
 import posixpath
+import re
+from pathlib import Path
+
+import yaml
 
 
 def _under(path: str, prefixes: list[str]) -> bool:
@@ -50,6 +57,33 @@ def literal_credentials(doc: dict) -> list[str]:
             if "${" in str(value) or str(value).startswith("/run/secrets/"):
                 continue
             out.append(f"{name}: {key} is a literal (move the value to .env and reference it as ${{VAR}})")
+    return out
+
+
+_CONFIG_CRED = re.compile(
+    r"""^\s*["']?([A-Za-z0-9_.-]*(?:pass(?:word|wd)?|secret|token|api[_-]?key|private[_-]?key)[A-Za-z0-9_.-]*)["']?\s*[:=]\s*["']?([^"'\s#]+)""",
+    re.I)
+_CONFIG_SKIP = re.compile(r"\{\{|\$\{|^/|^[a-z]+://|^(true|false|null|none|always|on_create)$|_FILE$", re.I)
+
+
+def config_file_credentials(stack_dir: Path) -> list[str]:
+    """Credentials written into a stack's config files (the compose file has
+    its own check). A secret belongs in the stack's .env or tmpl.env, reached
+    through ${VAR} or a .j2 template's stack_secrets; a literal one is
+    published with the repo (an SNMP password was, until 2026-12-14)."""
+    out = []
+    for f in sorted(stack_dir.rglob("*")):
+        if not f.is_file() or f.name in ("compose.yaml", "live-path") or f.name.endswith(".example"):
+            continue
+        try:
+            lines = f.read_text().splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for n, line in enumerate(lines, 1):
+            m = _CONFIG_CRED.match(line)
+            if m and not _CONFIG_SKIP.search(m.group(2)) and not _CONFIG_SKIP.search(m.group(1)):
+                out.append(f"{f.relative_to(stack_dir)}:{n}: {m.group(1)} is a literal "
+                           "(put it in tmpl.env and template the file, or ${VAR})")
     return out
 
 
@@ -112,4 +146,58 @@ def autoheal_violations(autoheal: dict, stacks: dict[str, dict], never: dict[str
                            f"({never[name]}); set AUTOHEAL_CONTAINER_LABEL to a label")
             elif _mapping((svc or {}).get("labels")).get(label, "").lower() == "true":
                 out.append(f"{stack}/{name}: labelled {label}=true ({never[name]})")
+    return out
+
+
+_VAR = re.compile(r"(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)")
+_TMPL_VAR = re.compile(r"stack_secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]\])")
+_CRED = re.compile("|".join(CREDENTIAL_WORDS + ("PRESHARED", "_PASS$", "KEY_SEED", "MASTER_KEY")))
+_PLACEHOLDER = re.compile(r"^$|^[\"']{2}$|<[^>]*>|change|replace|your|example|placeholder|xxx", re.I)
+
+
+def _env_keys(text: str) -> dict[str, str]:
+    out = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.removeprefix("export ").split("=", 1)
+        out[k.strip()] = v.strip()
+    return out
+
+
+def env_example_violations(stack_dir: Path) -> list[str]:
+    """A stack documents every secret variable it needs, without values.
+
+    .env.example lists each ${VAR} the compose file interpolates (and exists
+    whenever it reads env_file .env); tmpl.env.example lists each
+    stack_secrets.X its *.j2 templates use. A credential-named key in either
+    example is empty or an obvious placeholder.
+    """
+    compose = (stack_dir / "compose.yaml").read_text()
+    doc = yaml.safe_load(compose) or {}
+    uses_env_file = any(
+        ".env" in ([f] if isinstance(f, str) else f or [])
+        for f in ((s or {}).get("env_file") for s in (doc.get("services") or {}).values())
+    )
+    need = {".env.example": set(_VAR.findall(compose))}
+    tmpl_vars = set()
+    for j2 in stack_dir.rglob("*.j2"):
+        tmpl_vars |= {a or b for a, b in _TMPL_VAR.findall(j2.read_text())}
+    need["tmpl.env.example"] = tmpl_vars
+    out = []
+    for name, keys in need.items():
+        f = stack_dir / name
+        required = keys or (name == ".env.example" and uses_env_file)
+        if not f.exists():
+            if required:
+                out.append(f"{name} missing (needs {', '.join(sorted(keys)) or 'the env_file .env names'})")
+            continue
+        have = _env_keys(f.read_text())
+        missing = sorted(keys - set(have))
+        if missing:
+            out.append(f"{name} lacks {', '.join(missing)}")
+        for k, v in sorted(have.items()):
+            if _CRED.search(k) and not _PLACEHOLDER.search(v):
+                out.append(f"{name}: {k} has a value; leave it empty or a <placeholder>")
     return out

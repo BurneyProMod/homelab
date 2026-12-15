@@ -31,6 +31,10 @@ LOGDIR="$STATE/health"
 ANSIBLE="${HEALTH_ANSIBLE:-.venv/bin/ansible}"   # relative to iac/ansible; tests override
 mkdir -p "$LOGDIR"
 export ANSIBLE_NOCOLOR=1 HOMELAB_INVENTORY_LIVE=1
+# cron's PATH is /usr/bin:/bin; kubectl lives in /usr/local/bin on burndev,
+# so the k8s, inventory and validate checks failed with "kubectl not found"
+# every night until 2026-12-14. Appended, so an earlier PATH entry still wins.
+export PATH="$PATH:${HEALTH_EXTRA_PATH:-/usr/local/bin}"
 
 ALL=(stacks caddy k8s backup-runner backup-freshness ha-backup inventory validate)
 CHECKS=("${@:-${ALL[@]}}")

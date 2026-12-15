@@ -10,6 +10,7 @@ Usage:
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -20,16 +21,37 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "config/hosts.yaml"
 
 
+def _as_read(v) -> str:
+    """A scalar as the bash readers print it (lib-config.sh: bools lowercase)."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return "" if v is None else str(v)
+
+
 def q(v) -> str:
-    """Flow-style scalar, quoted when empty or containing YAML-special chars."""
-    v = "" if v is None else str(v)
-    if v == "" or any(c in v for c in ":{}[],#&*!|>'\"%@` ") or v in ("-",):
-        return '"' + v.replace('"', '\\"') + '"'
-    return v
+    """Flow-style scalar that PyYAML reads back as the same text.
+
+    Plain when that is safe; otherwise a double-quoted (JSON-escaped, so
+    backslashes and newlines survive) string. A value YAML would read as
+    another type (yes, null, 0123, 1e3) is quoted, so it stays text.
+    """
+    s = _as_read(v)
+    if s and not any(c in s for c in ":{}[],#&*!|>'\"%@` \\\n\t") and s != "-":
+        try:
+            if _as_read(yaml.safe_load(s)) == s:
+                return s
+        except yaml.YAMLError:
+            pass
+    return json.dumps(s, ensure_ascii=False)
 
 
 def row(d: dict) -> str:
-    return "{ " + ", ".join(f"{k}: {q(v)}" for k, v in d.items()) + " }"
+    out = "{ " + ", ".join(f"{k}: {q(v)}" for k, v in d.items()) + " }"
+    back = yaml.safe_load(out)
+    for k, v in d.items():  # what the runner will read is what we meant
+        if _as_read(back.get(k)) != _as_read(v):
+            sys.exit(f"render: {k}={v!r} would read back as {back.get(k)!r}")
+    return out
 
 
 LABEL_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -189,7 +211,7 @@ def render() -> str:
 
 def main() -> int:
     text = render()
-    yaml.safe_load(text)  # must parse
+    yaml.safe_load(text)  # must parse; rows are checked field by field in row()
     if "--check" in sys.argv:
         if not OUT.exists() or OUT.read_text() != text:
             print(f"STALE: {OUT.relative_to(ROOT)}; run: make render")

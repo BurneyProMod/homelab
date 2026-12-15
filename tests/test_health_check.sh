@@ -58,3 +58,13 @@ test_publish_renames_when_it_can_else_writes_in_place() {
   assert_eq "$(stat -c %i "$SANDBOX/tf/homelab_health.prom")" "$i0"
   assert_file_contains "$SANDBOX/tf/homelab_health.prom" "homelab_health_last_run_timestamp"
 }
+
+test_cron_path_finds_kubectl_in_usr_local_bin() {
+  # cron runs with PATH=/usr/bin:/bin; kubectl is in /usr/local/bin on burndev.
+  mkdir -p "$SANDBOX/localbin"
+  printf '#!/bin/sh\necho "$*" >> "%s/kubectl.called"\nexit 1\n' "$SANDBOX" > "$SANDBOX/localbin/kubectl"
+  chmod +x "$SANDBOX/localbin/kubectl"
+  PATH=/usr/bin:/bin HEALTH_EXTRA_PATH="$SANDBOX/localbin" health k8s
+  [ -s "$SANDBOX/kubectl.called" ] || fail "kubectl in HEALTH_EXTRA_PATH was not found: $(cat "$SANDBOX/state/health/k8s.log")"
+  assert_file_lacks "$SANDBOX/state/health/k8s.log" "kubectl not found"
+}

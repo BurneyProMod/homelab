@@ -7,8 +7,13 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
-PVE_HOST="pve-core"
-LXC_ID="115"
+# The runner LXC and its Proxmox node: backup.runner (a guest name) in
+# config/hosts.yaml, resolved through the guest list.
+# shellcheck source=scripts/lib-config.sh
+source "$REPO_DIR/scripts/lib-config.sh"
+RUNNER_NAME="$(cfg_backup | awk '{print $1}')" || exit 2
+read -r LXC_ID PVE_HOST _ <<< "$(cfg_guest_named "$RUNNER_NAME")" || exit 2
+[ -n "${LXC_ID:-}" ] && [ -n "${PVE_HOST:-}" ] || { echo "cannot resolve backup runner '$RUNNER_NAME'" >&2; exit 2; }
 TARGET_DIR="/opt/homelab"
 DRIFT=0
 ERROR=0

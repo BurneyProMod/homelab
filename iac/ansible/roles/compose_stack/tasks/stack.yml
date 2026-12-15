@@ -36,7 +36,7 @@
     paths: "{{ _src }}"
     recurse: true
     hidden: true
-    excludes: [compose.yaml, live-path, .env.example]
+    excludes: [compose.yaml, live-path, .env.example, tmpl.env.example]
   delegate_to: localhost
   become: false
   register: _files

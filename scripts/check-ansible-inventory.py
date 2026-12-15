@@ -5,7 +5,9 @@ inventory/hosts.yml (repo root) is the only source of hosts and addresses.
 This checks that the Ansible files that refer to hosts by name agree with it:
   - iac/ansible/inventory/homelab.py builds (cluster query skipped);
   - every host named in inventory/groups.yml and host_vars/ exists there;
-  - every address in inventory/bootstrap.yml is a recorded address.
+  - every address in inventory/bootstrap.yml is a recorded address;
+  - no host_vars file sets ansible_user or ansible_host: the login is
+    `ssh_user` and the address `ip` in inventory/hosts.yml.
 """
 
 import json
@@ -48,6 +50,11 @@ def main():
     for f in sorted((ANSIBLE_INV / "host_vars").glob("*.yml")):
         if f.stem not in generated:
             errors.append(f"host_vars/{f.name} is for {f.stem}, which inventory/hosts.yml does not record")
+        hv = yaml.safe_load(f.read_text()) or {}
+        for key, field in (("ansible_user", "ssh_user"), ("ansible_host", "ip")):
+            if key in hv:
+                errors.append(f"host_vars/{f.name} sets {key}; record `{field}` on the host "
+                              f"in inventory/hosts.yml instead")
 
     with (ROOT / "inventory" / "hosts.yml").open() as fh:
         source = yaml.safe_load(fh)

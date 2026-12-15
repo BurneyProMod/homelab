@@ -40,17 +40,16 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# Per-node facts. ORDER: the keepalived backup first, so the VIP holder keeps
-# serving while its peer changes.
-ORDER=(101 103)
-declare -A PVE_HOST=([103]=pve-core [101]=pve-gpu)
-declare -A LXC_IP=([103]=192.168.1.42 [101]=192.168.1.40)
-declare -A PEER_IP=([103]=192.168.1.40 [101]=192.168.1.42)
-declare -A ROUTER_ID=([103]=Caddy103 [101]=Caddy101)
-declare -A PRIORITY=([103]=150 [101]=100)
+# Per-node facts (scripts/lib/caddy-pair.sh): node and address from the
+# inventory; keepalived backup first, so the VIP holder keeps serving while
+# its peer changes.
+# shellcheck source=scripts/lib/caddy-pair.sh
+source "$REPO_DIR/scripts/lib/caddy-pair.sh"
+load_caddy_pair || exit 2
+ORDER=("${CADDY_ORDER[@]}")
 
 if [ -n "$ONLY" ]; then
-  [ -n "${PVE_HOST[$ONLY]:-}" ] || { echo "unknown --node '$ONLY' (101 or 103)" >&2; exit 2; }
+  [ -n "${PVE_HOST[$ONLY]:-}" ] || { echo "unknown --node '$ONLY' (${CADDY_ORDER[*]})" >&2; exit 2; }
   ORDER=("$ONLY")
 fi
 [ -f "$SECRET" ] || { echo "ERROR: secrets file not found: $SECRET" >&2; exit 1; }
@@ -59,14 +58,6 @@ TS="$(date +%Y%m%d-%H%M%S)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-generate_keepalived() {
-  local lxc_id="$1"
-  sed -e "s/router_id Caddy103/router_id ${ROUTER_ID[$lxc_id]}/" \
-      -e "s/priority 150/priority ${PRIORITY[$lxc_id]}/" \
-      -e "s/unicast_src_ip 192.168.1.42/unicast_src_ip ${LXC_IP[$lxc_id]}/" \
-      -e "/unicast_peer {/,/}/s/192.168.1.40/${PEER_IP[$lxc_id]}/" \
-      "$CADDY_SRC/keepalived.conf.example"
-}
 
 # Build the candidate tree for one node in $WORK/<id>.
 build_stage() {
