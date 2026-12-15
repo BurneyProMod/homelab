@@ -26,7 +26,7 @@ Rules:
   socket   only a service named socket-proxy binds the Docker socket, read-only
            (scripts/compose_policy.py).
   env      .env.example lists every ${VAR} the compose file uses (and exists
-           when it reads env_file .env), tmpl.env.example every stack_secrets
+           when it reads env_file .env), tmpl.yml.example every stack_secrets
            name its *.j2 templates use; no credential values in either
            (scripts/compose_policy.py).
   autoheal no service listed in policy.yml autoheal_never can be restarted by
@@ -120,7 +120,7 @@ require_compose()
 
 def stack_files(stack_dir: Path) -> list[str]:
     """What roles/compose_stack deploys besides compose.yaml (.j2 as rendered)."""
-    skip = {"compose.yaml", "live-path", ".env.example", "tmpl.env.example"}
+    skip = {"compose.yaml", "live-path", ".env.example", "tmpl.yml.example"}
     out = []
     for f in sorted(stack_dir.rglob("*")):
         if f.is_file() and f.name not in skip and "__pycache__" not in f.parts:

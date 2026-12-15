@@ -5,43 +5,9 @@ pyrun() {
   RC=0
   "$REPO_DIR/iac/ansible/.venv/bin/python" -c "
 import sys; sys.path.insert(0, '$REPO_DIR/iac/ansible/roles/compose_stack/filter_plugins')
-from dotenv import dotenv
 from compose_changes import (compose_restarts, compose_declaration_errors, compose_model_changes,
     compose_unhealthy, compose_services)
 $1" > "$SANDBOX/py.log" 2>&1 || RC=$?
-}
-
-test_dotenv_semantics() {
-  pyrun '
-t = """# comment
-
-export A=1
-B = two words   # inline
-C=a#b
-D='"'"'lit $x # y'"'"'
-E="x\\ny \\"q\\""
-F="multi
-line"
-G=
-"""
-d = dotenv(t)
-assert d == {"A": "1", "B": "two words", "C": "a#b", "D": "lit $x # y", "E": "x\ny \"q\"", "F": "multi\nline", "G": ""}, d
-'
-  assert_eq "$RC" 0 "$(cat "$SANDBOX/py.log")"
-}
-
-test_dotenv_errors_never_show_values() {
-  for bad in 'K=$HOME' 'K="${X}"' "K='open" 'K="open' '1K=v' 'noequals' 'K="a" tail'; do
-    pyrun "
-try:
-    dotenv('''$bad''')
-except Exception as e:
-    print(e); sys.exit(3)
-"
-    assert_eq "$RC" 3 "accepted: $bad"
-    assert_file_lacks "$SANDBOX/py.log" "HOME"
-    assert_file_lacks "$SANDBOX/py.log" "open"
-  done
 }
 
 test_restarts_come_only_from_declarations() {

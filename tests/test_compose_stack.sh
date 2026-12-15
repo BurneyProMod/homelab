@@ -39,7 +39,7 @@ YML
   echo "VPN_KEY=sekrit-vpn-key-123" > "$SANDBOX/secrets/docker-app.env"
   mkdir -p "$SANDBOX/secrets/docker-app.files/secret"
   echo "wg-private-key-AAA" > "$SANDBOX/secrets/docker-app.files/secret/wg.key"
-  echo 'export GREETING="hello world" # comment' > "$SANDBOX/secrets/docker-app.tmpl.env"
+  echo 'GREETING: "hello world"' > "$SANDBOX/secrets/docker-app.tmpl.yml"
   echo "greeting={{ stack_secrets.GREETING }}" > "$r/conf/nested/app.ini.j2"
   rm -f "$SANDBOX/bin/docker"
   cp "$REPO_DIR/tests/fixtures/fake-docker.py" "$SANDBOX/bin/docker"
@@ -307,19 +307,62 @@ test_secret_file_is_installed_private_and_restarts_its_user() {
   assert_eq "$(cat "$(LIVE)/secret/wg.key")" "wg-private-key-BBB"
 }
 
-test_template_secrets_follow_dotenv_rules() {
+test_template_secrets_are_inserted_exactly_and_never_evaluated() {
   deployed
-  assert_eq "$(cat "$(LIVE)/conf/nested/app.ini")" "greeting=hello world"
+  printf '%s\n' 'GREETING: "a $b {{ 7*7 }} \"c\" # d\\e"' > "$SANDBOX/secrets/docker-app.tmpl.yml"
+  play
+  assert_eq "$RC" 0 "$(cat "$SANDBOX/play.log")"
+  assert_eq "$(cat "$(LIVE)/conf/nested/app.ini")" 'greeting=a $b {{ 7*7 }} "c" # d\e'
+  assert_file_lacks "$SANDBOX/play.log" '7*7'
 }
 
-test_template_secret_with_interpolation_is_refused() {
+test_bad_template_secrets_are_refused_without_showing_them() {
   deployed
-  echo 'GREETING=pa$word' > "$SANDBOX/secrets/docker-app.tmpl.env"
+  local bad
+  for bad in 'GREETING: 0123456' 'GREETING: "sekrit-open' '- sekrit-list'; do
+    echo "$bad" > "$SANDBOX/secrets/docker-app.tmpl.yml"
+    play
+    assert_eq "$RC" 2 "accepted: $bad"
+    assert_file_lacks "$SANDBOX/play.log" 'sekrit-'
+    assert_file_lacks "$SANDBOX/play.log" '0123456'
+    assert_eq "$(cat "$(LIVE)/conf/nested/app.ini")" "greeting=hello world"
+  done
+}
+
+test_an_unmigrated_secrets_file_stops_the_deploy() {
+  deployed
+  mv "$SANDBOX/secrets/docker-app.tmpl.yml" "$SANDBOX/secrets/docker-app.tmpl.env"
   play
   assert_eq "$RC" 2
-  assert_file_contains "$SANDBOX/play.log" "dotenv line 1: GREETING: interpolation is not supported"
-  assert_file_lacks "$SANDBOX/play.log" 'pa$word'
-  assert_eq "$(cat "$(LIVE)/conf/nested/app.ini")" "greeting=hello world"
+  assert_file_contains "$SANDBOX/play.log" "is no longer read"
+}
+
+test_migration_keeps_values_exactly_and_overwrites_nothing() {
+  local d="$SANDBOX/mig"; mkdir -p "$d"
+  printf '%s\n' 'export A="x y" # c' "B='lit \$z # w'" 'C=0123' 'D=yes' 'E=' 'F="q\"r\nnext"' > "$d/docker-s.tmpl.env"
+  local py="$REPO_DIR/iac/ansible/.venv/bin/python"
+  "$py" "$REPO_DIR/scripts/migrate-stack-secrets.py" "$d" > "$SANDBOX/m.log" 2>&1 || fail "$(cat "$SANDBOX/m.log")"
+  assert_file_contains "$SANDBOX/m.log" "OK      docker-s.tmpl.yml: 6 value(s)"
+  assert_eq "$(stat -c %a "$d/docker-s.tmpl.yml")" 600
+  "$py" -c 'import sys, yaml
+got = yaml.safe_load(open(sys.argv[1]))
+assert got == {"A": "x y", "B": "lit $z # w", "C": "0123", "D": "yes", "E": "", "F": "q\"r\nnext"}, got' \
+    "$d/docker-s.tmpl.yml" || fail "values changed"
+  assert_file_lacks "$SANDBOX/m.log" "lit "
+  [ -f "$d/docker-s.tmpl.env" ] || fail "original removed"
+  "$py" "$REPO_DIR/scripts/migrate-stack-secrets.py" "$d" > "$SANDBOX/m.log" 2>&1 || fail "$(cat "$SANDBOX/m.log")"
+  assert_file_contains "$SANDBOX/m.log" "ALREADY docker-s.tmpl.yml holds the same values"
+  local other
+  for other in 'A: "kept-secret"' '{not yaml'; do
+    echo "$other" > "$d/docker-s.tmpl.yml"
+    RC=0; "$py" "$REPO_DIR/scripts/migrate-stack-secrets.py" "$d" > "$SANDBOX/m.log" 2>&1 || RC=$?
+    assert_eq "$RC" 1
+    assert_file_contains "$SANDBOX/m.log" "FAILED  docker-s.tmpl.yml exists and does not hold"
+    assert_file_lacks "$SANDBOX/m.log" "kept-secret"
+    assert_file_lacks "$SANDBOX/m.log" "lit "
+    assert_eq "$(cat "$d/docker-s.tmpl.yml")" "$other"
+  done
+  assert_eq "$(find "$d" -type f | wc -l)" 2 "temporary files left behind"
 }
 
 test_check_mode_reports_no_changes_for_staging() {

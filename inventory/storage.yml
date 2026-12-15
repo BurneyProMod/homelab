@@ -6,7 +6,7 @@ last_audit: "2026-10-10"
 # burndev data disks (mergerfs pool)
 burndev_data_disks:
   # Identity is the serial (as in inventory/hosts.yml disks); sdX letters
-  # change between boots (all but one moved from 2026-10-22 to 2026-12-14).
+  # change between boots.
   - id: disk1
     serial: ZXA2A33D
     model: Seagate ST26000NM000C (Exos)
@@ -75,7 +75,6 @@ burndev_pools:
     notes:
       - mergerfs 2.40.2
       - 5 branches; disk6 (Toshiba 6 TB) removed on purpose 2026-12, fstab cleaned
-      - NFS export currently active (nfsd listening on 2049)
     verified: "2026-10-22"
 
   - name: burntv
@@ -169,7 +168,7 @@ burndev_client_mounts:
     clients: 192.168.1.0/24
     options: rw,no_root_squash,insecure,sec=sys
     state: running
-    note: over-broad /24 export; local secrets/homelab.env mode 600, NAS mirror mode unverified
+    note: over-broad /24 export
     verified: "2026-10-22"
 
   - server: synology
@@ -233,10 +232,9 @@ backups:
     retention: keep-last=10 per guest (backup-daily-core, -gpu, -exu)
     state: running
     note: >
-      Three jobs with explicit vmid lists cover all 17 guests (2026-12-14
-      audit); make backup-check: 17/17 within 28 h. The vmid lists fixed the
-      2026-10 "vmid: property is missing" failures; keep-last=10, raised then
-      from 2 as a temporary measure, is still what runs.
+      Three jobs with explicit vmid lists (a job without one backs up nothing);
+      make backup-check verifies every guest. keep-last=10 was meant as a
+      temporary raise from 2.
     verified: "2026-12-14"
 
   - name: app-data backup
@@ -249,9 +247,9 @@ backups:
       Postgres dumps: newest 7 per target
     state: running
     note: >
-      Recovery points since 2026-12-12 (3 on 2026-12-14). Restore with
-      scripts/restore-app-data.sh (list / verify / restore, plan-only without
-      --apply). OpenBao is paused, not stopped, for the copy. Legacy sets under
+      Restore with scripts/restore-app-data.sh (list / verify / restore / drill;
+      restore is plan-only without --apply). OpenBao is paused, not stopped,
+      for the copy. Legacy sets under
       .../backups/homelab/ (mixed NFS ownership) are kept for reference.
     verified: "2026-12-14"
 
@@ -287,10 +285,10 @@ backups:
 
   - name: burndev host-config backup
     source: burndev root cron (iac/backup/burndev-config.cron, scripts/backup-burndev-config.sh)
-    target: synology /volume1/homelab/backups/hosts/burndev (etc, crontabs, opt-docker)
+    target: synology /volume1/homelab/backups/hosts/burndev (etc, crontabs, opt-docker, encrypted secrets)
     schedule: 04:30 daily
     state: running
-    note: last run 2026-12-14 04:30, exit 0
+    note: secrets copies start once the public key is installed (docs/runbook.md, "Secrets backup")
     verified: "2026-12-14"
 
   - name: kwsdisplay + Grafana backup
@@ -310,10 +308,10 @@ backups:
     verified: "2026-12-14"
 
   - name: repo push to GitHub
-    source: git push by the owner (scripts/backup.sh no longer exists)
+    source: git push by the owner
     target: git@github.com:BurneyProMod/homelab.git
     schedule: none
-    state: origin/main last updated 2026-08-19; refactor and hardening/* branches are local only
+    state: manual
     verified: "2026-12-14"
 
   - name: Synology snapshots

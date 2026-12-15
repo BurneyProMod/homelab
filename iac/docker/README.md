@@ -7,8 +7,9 @@
 - `.env.example` — key names of the `.env` (values: `~/.secrets/docker-<stack>.env`)
 - other files — copied next to the compose file (subdirectories are created);
   `*.j2` files are templated with `stack_secrets` from
-  `~/.secrets/docker-<stack>.tmpl.env`, read with Compose's `.env` rules
-  (quotes, `export`, inline ` #` comments; a `$` must be single-quoted)
+  `~/.secrets/docker-<stack>.tmpl.yml`: a YAML mapping, `NAME: "value"`, every
+  value a quoted string (example: `tmpl.yml.example`). This is not the `.env`
+  format above, which Compose reads itself
 
 Secret files, such as a compose `secrets:` file (e.g. monitoring's
 `grafana-admin-pass.txt`), go in `~/.secrets/docker-<stack>.files/` under the

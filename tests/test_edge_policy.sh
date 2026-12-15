@@ -270,10 +270,10 @@ EOF2
   echo 'token: {{ stack_secrets.API_TOKEN }} {{ stack_secrets["OTHER"] }}' > "$S/conf/app.yml.j2"
   envex "$S"
   assert_file_contains "$SANDBOX/p.log" ".env.example missing (needs APP_VERSION, DB_PASSWORD)"
-  assert_file_contains "$SANDBOX/p.log" "tmpl.env.example missing (needs API_TOKEN, OTHER)"
+  assert_file_contains "$SANDBOX/p.log" "tmpl.yml.example missing (needs API_TOKEN, OTHER)"
   assert_file_lacks "$SANDBOX/p.log" "NOT_A_VAR"
   printf 'DB_PASSWORD=hunter2\n' > "$S/.env.example"
-  printf 'API_TOKEN=<token from the UI>\nOTHER=\n' > "$S/tmpl.env.example"
+  printf 'API_TOKEN: "<token from the UI>"\nOTHER: ""\n' > "$S/tmpl.yml.example"
   envex "$S"
   assert_file_contains "$SANDBOX/p.log" ".env.example lacks APP_VERSION"
   assert_file_contains "$SANDBOX/p.log" ".env.example: DB_PASSWORD has a value"
@@ -281,6 +281,21 @@ EOF2
   printf 'DB_PASSWORD=\nAPP_VERSION=1.2\n' > "$S/.env.example"
   envex "$S"
   assert_eq "$(cat "$SANDBOX/p.log")" ""
+}
+
+test_template_example_must_be_what_the_deploy_accepts() {
+  local S="$SANDBOX/stack" bad
+  mkdir -p "$S"
+  printf 'services: {}\n' > "$S/compose.yaml"
+  printf '{{ stack_secrets.API_TOKEN }}\n' > "$S/conf.j2"
+  for bad in 'API_TOKEN:' 'API_TOKEN: 5' 'API_TOKEN: yes' '- API_TOKEN' 'API_TOKEN: [""]' '1: ""' 'API_TOKEN: "' ''; do
+    printf '%s\n' "$bad" > "$S/tmpl.yml.example"
+    envex "$S"
+    assert_file_contains "$SANDBOX/p.log" "tmpl.yml.example must be a YAML mapping"
+  done
+  printf 'API_TOKEN: ""\n' > "$S/tmpl.yml.example"
+  envex "$S"
+  assert_file_lacks "$SANDBOX/p.log" "tmpl.yml.example"
 }
 
 test_env_file_without_variables_still_needs_an_example() {
@@ -295,7 +310,7 @@ test_template_secret_stacks_have_examples() {
     envex "$REPO_DIR/iac/docker/$s"
     assert_eq "$(cat "$SANDBOX/p.log")" "" "$s:"
   done
-  assert_file_contains "$REPO_DIR/iac/ansible/roles/compose_stack/tasks/stack.yml" "tmpl.env.example]"
+  assert_file_contains "$REPO_DIR/iac/ansible/roles/compose_stack/tasks/stack.yml" "tmpl.yml.example]"
 }
 
 test_config_file_credentials() {
@@ -304,7 +319,7 @@ test_config_file_credentials() {
   printf 'auths:\n  v3:\n    username: u\n    password: Hunter2x\n' > "$S/snmp/snmp.yml"
   printf 'auths:\n  v3:\n    password: {{ stack_secrets.SNMP_PASSWORD }}\n' > "$S/snmp/ok.yml.j2"
   printf '[auth]\nclient_secret = ${GF_SECRET}\ntoken_url = https://idp/token\nadmin_password = s3cr3tvalue\n' > "$S/grafana/grafana.ini"
-  printf 'password: example\n' > "$S/tmpl.env.example"
+  printf 'password: example\n' > "$S/tmpl.yml.example"
   python3 -c "
 import sys; sys.path.insert(0, '$REPO_DIR/scripts')
 from pathlib import Path
