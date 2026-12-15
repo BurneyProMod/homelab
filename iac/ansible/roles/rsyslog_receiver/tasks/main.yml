@@ -1,0 +1,201 @@
+---
+# --- preconditions: the NAS path is mounted and prepared (read-only checks) ---
+
+- name: NAS sentinel
+  ansible.builtin.stat:
+    path: "{{ rsyslog_receiver_sentinel }}"
+  register: rsyslog_receiver_sentinel_stat
+
+- name: Top-level log folders
+  ansible.builtin.stat:
+    path: "{{ rsyslog_receiver_logs_root }}/{{ item }}"
+  loop: "{{ rsyslog_receiver_classes }}"
+  register: rsyslog_receiver_class_stat
+
+- name: The log path is mounted and prepared
+  ansible.builtin.assert:
+    that:
+      - rsyslog_receiver_sentinel_stat.stat.exists
+      - rsyslog_receiver_class_stat.results | map(attribute='stat.isdir') | map('default', false) | min
+      - rsyslog_receiver_class_stat.results | map(attribute='stat.writeable') | map('default', false) | min
+    fail_msg: >-
+      {{ rsyslog_receiver_sentinel }} or one of {{ rsyslog_receiver_classes | join('/, ') }}/ under
+      {{ rsyslog_receiver_logs_root }} is missing or not writable by this guest's root.
+      Prepare the NAS path first (iac/ansible/README.md "Central syslog"); nothing was changed.
+    quiet: true
+
+# --- sender table from the inventory ---
+
+- name: Read inventory/hosts.yml
+  ansible.builtin.set_fact:
+    rsyslog_receiver_inventory: "{{ lookup('ansible.builtin.file', rsyslog_receiver_inventory_file) | from_yaml }}"
+
+- name: Render the sender table
+  ansible.builtin.set_fact:
+    rsyslog_receiver_sender_table: "{{ (lookup('ansible.builtin.template', 'homelab-senders.json.j2') | from_json).table }}"
+
+- name: Sender names are safe path parts and addresses are unique
+  ansible.builtin.assert:
+    that:
+      - rsyslog_receiver_sender_table | length > 0
+      - rsyslog_receiver_sender_table | map(attribute='value') | select('match', '^[a-z0-9][a-z0-9-]*$') | list | length == rsyslog_receiver_sender_table | length
+      - rsyslog_receiver_sender_table | map(attribute='index') | unique | list | length == rsyslog_receiver_sender_table | length
+    quiet: true
+
+# --- configuration: install, validate the whole configuration, or put it back ---
+
+- name: Configuration files this role manages
+  ansible.builtin.set_fact:
+    rsyslog_receiver_managed:
+      - "{{ rsyslog_receiver_conf_dir }}/homelab-senders.json"
+      - "{{ rsyslog_receiver_conf_dir }}/homelab-programs.json"
+      - "{{ rsyslog_receiver_conf_dir }}/10-remote-listener.conf"
+
+- name: Which of them exist now
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ rsyslog_receiver_managed }}"
+  register: rsyslog_receiver_before
+
+# Rollback copies, outside rsyslog's *.conf include. The templates below also keep
+# timestamped backups (backup: true) as history; the rollback must not depend on
+# what a failed task managed to register.
+- name: Rollback copy of each existing file
+  ansible.builtin.copy:
+    src: "{{ item.item }}"
+    dest: "{{ item.item }}.rollback"
+    remote_src: true
+    mode: preserve
+  loop: "{{ rsyslog_receiver_before.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  changed_when: false
+
+- name: Install and validate the receiver configuration
+  block:
+    - name: Sender lookup table
+      ansible.builtin.template:
+        src: homelab-senders.json.j2
+        dest: "{{ rsyslog_receiver_conf_dir }}/homelab-senders.json"
+        owner: "{{ rsyslog_receiver_owner }}"
+        group: "{{ rsyslog_receiver_group }}"
+        mode: "0644"
+        backup: true
+      notify: Restart rsyslog
+
+    - name: Program lookup table
+      ansible.builtin.template:
+        src: homelab-programs.json.j2
+        dest: "{{ rsyslog_receiver_conf_dir }}/homelab-programs.json"
+        owner: "{{ rsyslog_receiver_owner }}"
+        group: "{{ rsyslog_receiver_group }}"
+        mode: "0644"
+        backup: true
+      notify: Restart rsyslog
+
+    # Same name as the hand-made file it replaces; the old content is kept as a
+    # backup next to it (not matched by rsyslog's *.conf include).
+    - name: Listener and sorting ruleset
+      ansible.builtin.template:
+        src: listener.conf.j2
+        dest: "{{ rsyslog_receiver_conf_dir }}/10-remote-listener.conf"
+        owner: "{{ rsyslog_receiver_owner }}"
+        group: "{{ rsyslog_receiver_group }}"
+        mode: "0644"
+        backup: true
+      notify: Restart rsyslog
+
+    # The whole configuration (includes, lookup tables, rulesets), not one file.
+    # In --check nothing was written, so this would only re-test the old files.
+    - name: Validate the whole rsyslog configuration
+      ansible.builtin.command:
+        cmd: "{{ rsyslog_receiver_validate_cmd }}"
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+  rescue:
+    - name: Put back the files that existed
+      ansible.builtin.copy:
+        src: "{{ item.item }}.rollback"
+        dest: "{{ item.item }}"
+        remote_src: true
+        mode: preserve
+      loop: "{{ rsyslog_receiver_before.results | selectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Remove the files that did not exist
+      ansible.builtin.file:
+        path: "{{ item.item }}"
+        state: absent
+      loop: "{{ rsyslog_receiver_before.results | rejectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Remove the rollback copies
+      ansible.builtin.file:
+        path: "{{ item.item }}.rollback"
+        state: absent
+      loop: "{{ rsyslog_receiver_before.results | selectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stop; the previous configuration is back and rsyslog was not restarted
+      ansible.builtin.fail:
+        msg: The new configuration was not installed or rsyslog rejected it; the previous files were restored (rsyslog may have been restarted onto them).
+
+- name: Remove the rollback copies
+  ansible.builtin.file:
+    path: "{{ item.item }}.rollback"
+    state: absent
+  loop: "{{ rsyslog_receiver_before.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  changed_when: false
+
+# --- refuse to start against an unmounted path; rotation ---
+
+- name: Drop-in directory
+  ansible.builtin.file:
+    path: "{{ rsyslog_receiver_systemd_dir }}/rsyslog.service.d"
+    state: directory
+    owner: "{{ rsyslog_receiver_owner }}"
+    group: "{{ rsyslog_receiver_group }}"
+    mode: "0755"
+
+- name: Start only when the NAS sentinel exists
+  ansible.builtin.copy:
+    dest: "{{ rsyslog_receiver_systemd_dir }}/rsyslog.service.d/homelab-nas-guard.conf"
+    owner: "{{ rsyslog_receiver_owner }}"
+    group: "{{ rsyslog_receiver_group }}"
+    mode: "0644"
+    content: |
+      # Managed by iac/ansible/roles/rsyslog_receiver.
+      # Without the NAS mounted the sorted tree would be written to local disk.
+      # While rsyslog is down journald keeps the guest's own logs.
+      # Keep retrying (NAS slow at boot) instead of hitting the start limit and staying down.
+      [Unit]
+      StartLimitIntervalSec=0
+
+      [Service]
+      ExecStartPre=/usr/bin/test -f {{ rsyslog_receiver_sentinel }}
+      RestartSec=60
+  notify:
+    - Reload systemd
+    - Restart rsyslog
+
+- name: Rotation of the sorted tree
+  ansible.builtin.template:
+    src: logrotate.j2
+    dest: "{{ rsyslog_receiver_logrotate_dir }}/homelab-logs"
+    owner: "{{ rsyslog_receiver_owner }}"
+    group: "{{ rsyslog_receiver_group }}"
+    mode: "0644"
+  when: rsyslog_receiver_rotation | bool
+
+- name: No rotation of the sorted tree yet
+  ansible.builtin.file:
+    path: "{{ rsyslog_receiver_logrotate_dir }}/homelab-logs"
+    state: absent
+  when: not (rsyslog_receiver_rotation | bool)

@@ -1,0 +1,137 @@
+---
+# --- targets from the inventory ---
+
+- name: Read inventory/hosts.yml
+  ansible.builtin.set_fact:
+    rsyslog_forwarder_inventory: "{{ lookup('ansible.builtin.file', rsyslog_forwarder_inventory_file) | from_yaml }}"
+
+- name: Forward targets
+  ansible.builtin.set_fact:
+    rsyslog_forwarder_targets:
+      - name: nas
+        label: "{{ rsyslog_forwarder_receiver_name }}: files the logs on the Synology"
+        host: "{{ rsyslog_forwarder_known | selectattr('name', 'equalto', rsyslog_forwarder_receiver_name) | map(attribute='ip') | first }}"
+        port: "{{ rsyslog_forwarder_receiver_port }}"
+      - name: loki
+        label: "{{ rsyslog_forwarder_loki_name }}: Alloy syslog source for Loki"
+        host: "{{ rsyslog_forwarder_known | selectattr('name', 'equalto', rsyslog_forwarder_loki_name) | map(attribute='ip') | first }}"
+        port: "{{ rsyslog_forwarder_loki_port }}"
+  vars:
+    rsyslog_forwarder_known: "{{ rsyslog_forwarder_inventory.physical_hosts + rsyslog_forwarder_inventory.guests.lxc + rsyslog_forwarder_inventory.guests.vm }}"
+
+- name: Spool directory
+  ansible.builtin.stat:
+    path: "{{ rsyslog_forwarder_spool }}"
+  register: rsyslog_forwarder_spool_stat
+
+- name: The queue spool is a local directory
+  ansible.builtin.assert:
+    that:
+      - rsyslog_forwarder_spool_stat.stat.isdir | default(false)
+      - rsyslog_forwarder_targets | map(attribute='host') | select('match', '^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$') | list | length == 2
+    quiet: true
+
+# --- configuration: install, validate the whole configuration, or put it back ---
+
+- name: Configuration files this role writes or replaces
+  ansible.builtin.set_fact:
+    rsyslog_forwarder_replaced_paths: "{{ rsyslog_forwarder_replaced | map('regex_replace', '^', rsyslog_forwarder_conf_dir ~ '/') | list }}"
+    rsyslog_forwarder_managed: "{{ [rsyslog_forwarder_conf_dir ~ '/60-homelab-forward.conf'] + (rsyslog_forwarder_replaced | map('regex_replace', '^', rsyslog_forwarder_conf_dir ~ '/') | list) }}"
+
+- name: Which of them exist now
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ rsyslog_forwarder_managed }}"
+  register: rsyslog_forwarder_before
+
+- name: Rollback copy of each existing file
+  ansible.builtin.copy:
+    src: "{{ item.item }}"
+    dest: "{{ item.item }}.rollback"
+    remote_src: true
+    mode: preserve
+  loop: "{{ rsyslog_forwarder_before.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  changed_when: false
+
+- name: Install and validate the forwarder configuration
+  block:
+    - name: Forward configuration
+      ansible.builtin.template:
+        src: 60-homelab-forward.conf.j2
+        dest: "{{ rsyslog_forwarder_conf_dir }}/60-homelab-forward.conf"
+        owner: "{{ rsyslog_forwarder_owner }}"
+        group: "{{ rsyslog_forwarder_group }}"
+        mode: "0644"
+        backup: true
+      notify: Restart rsyslog
+
+    # The old files forward the same messages; both would send everything twice.
+    - name: Remove the hand-made forward files
+      ansible.builtin.file:
+        path: "{{ rsyslog_forwarder_conf_dir }}/{{ item }}"
+        state: absent
+      loop: "{{ rsyslog_forwarder_replaced }}"
+      notify: Restart rsyslog
+
+    # In --check nothing was written, so this would only re-test the old files.
+    - name: Validate the whole rsyslog configuration
+      ansible.builtin.command:
+        cmd: "{{ rsyslog_forwarder_validate_cmd }}"
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+  rescue:
+    - name: Put back the files that existed
+      ansible.builtin.copy:
+        src: "{{ item.item }}.rollback"
+        dest: "{{ item.item }}"
+        remote_src: true
+        mode: preserve
+      loop: "{{ rsyslog_forwarder_before.results | selectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Remove the files that did not exist
+      ansible.builtin.file:
+        path: "{{ item.item }}"
+        state: absent
+      loop: "{{ rsyslog_forwarder_before.results | rejectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Remove the rollback copies
+      ansible.builtin.file:
+        path: "{{ item.item }}.rollback"
+        state: absent
+      loop: "{{ rsyslog_forwarder_before.results | selectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stop; the previous configuration is back and rsyslog was not restarted
+      ansible.builtin.fail:
+        msg: The new configuration was not installed or rsyslog rejected it; the previous files were restored (rsyslog may have been restarted onto them).
+
+# Only after validation: a rejected configuration must leave no trace.
+- name: Keep the hand-made forward files as *.replaced
+  ansible.builtin.copy:
+    src: "{{ item.item }}.rollback"
+    dest: "{{ item.item }}.replaced"
+    remote_src: true
+    mode: preserve
+    force: false
+  loop: "{{ rsyslog_forwarder_before.results | selectattr('stat.exists') | selectattr('item', 'in', rsyslog_forwarder_replaced_paths) | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not ansible_check_mode
+
+- name: Remove the rollback copies
+  ansible.builtin.file:
+    path: "{{ item.item }}.rollback"
+    state: absent
+  loop: "{{ rsyslog_forwarder_before.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  changed_when: false

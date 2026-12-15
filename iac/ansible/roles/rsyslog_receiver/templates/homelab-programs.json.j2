@@ -1,0 +1,8 @@
+{%- set table = [] -%}
+{%- for p in rsyslog_receiver_services -%}
+{%-   set _ = table.append({'index': p, 'value': 'service'}) -%}
+{%- endfor -%}
+{%- for p in rsyslog_receiver_noise -%}
+{%-   set _ = table.append({'index': p, 'value': 'noise'}) -%}
+{%- endfor -%}
+{{ {'version': 1, 'nomatch': '', 'type': 'string', 'table': table} | to_nice_json }}

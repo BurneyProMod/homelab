@@ -1,4 +1,4 @@
-.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-ping ansible-health ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check ansible-rsyslog ansible-rsyslog-check ansible-rsyslog-forwarder ansible-rsyslog-forwarder-check validate inventory-lint ansible-ping ansible-health ansible-proxmox-update-check ansible-proxmox-update help
 
 help:
 	@echo "Available targets:"
@@ -24,6 +24,10 @@ help:
 	@echo "  make ansible-proxmox-nodes-update  - upgrade and reboot Proxmox nodes one at a time"
 	@echo "  make ansible-proxmox-vzdump-check - preview vzdump.conf changes on Proxmox nodes"
 	@echo "  make ansible-proxmox-vzdump      - apply vzdump.conf on Proxmox nodes"
+	@echo "  make ansible-rsyslog-check       - preview the central syslog receiver on CT 115"
+	@echo "  make ansible-rsyslog             - apply it (restarts rsyslog on CT 115)"
+	@echo "  make ansible-rsyslog-forwarder-check - preview the syslog forwarder (burndev; asks for sudo)"
+	@echo "  make ansible-rsyslog-forwarder   - apply it (restarts rsyslog on the host)"
 
 validate: inventory-lint lint policy test
 	@echo "Validation complete."
@@ -119,6 +123,18 @@ ansible-proxmox-vzdump-check:
 
 ansible-proxmox-vzdump:
 	cd iac/ansible && .venv/bin/ansible-playbook playbooks/proxmox-vzdump.yml --diff
+
+ansible-rsyslog-check:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/rsyslog-receiver.yml --check --diff
+
+ansible-rsyslog:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/rsyslog-receiver.yml --diff
+
+ansible-rsyslog-forwarder-check:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/rsyslog-forwarder.yml --check --diff -K
+
+ansible-rsyslog-forwarder:
+	cd iac/ansible && .venv/bin/ansible-playbook playbooks/rsyslog-forwarder.yml --diff -K
 
 ansible-proxmox-nodes-update-check:
 	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox-nodes.yml --check

@@ -48,6 +48,9 @@ all:
     automation:
       hosts:
         homeassistant:
+    rsyslog_forwarders:   # playbooks/rsyslog-forwarder.yml; extend one host group at a time
+      hosts:
+        burndev:
     windows:
       hosts:
         tvpc:

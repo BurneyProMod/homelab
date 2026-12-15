@@ -1,0 +1,21 @@
+# Managed by iac/ansible/roles/rsyslog_receiver.
+# The sorted log tree: daily, {{ rsyslog_receiver_retention_days }} rotations. Limits (iac/ansible/README.md "Central syslog"):
+# notifempty means an empty replacement log is never rotated; maxage is only checked when a
+# log rotates; files outside these globs (*.pre-split*) are never rotated or removed.
+{% for class in rsyslog_receiver_classes %}
+{{ rsyslog_receiver_logs_root }}/{{ class }}/*/*.log
+{% endfor %}
+{
+    daily
+    rotate {{ rsyslog_receiver_retention_days }}
+    maxage {{ rsyslog_receiver_retention_days }}
+    compress
+    delaycompress
+    missingok
+    notifempty
+    nodateext
+    sharedscripts
+    postrotate
+        {{ rsyslog_receiver_rotate_cmd }}
+    endscript
+}

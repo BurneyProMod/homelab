@@ -18,6 +18,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       bash ca-certificates coreutils curl findutils gawk git gnupg grep make \
       python3 python3-venv python3-yaml rsync sed util-linux procps \
+      rsyslog logrotate \
  && rm -rf /var/lib/apt/lists/*
 
 # Docker CLI and the Compose plugin: `docker compose config` (policy) needs

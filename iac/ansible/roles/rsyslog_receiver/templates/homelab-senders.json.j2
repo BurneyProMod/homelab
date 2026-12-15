@@ -1,0 +1,23 @@
+{#- IP -> sender name, from inventory/hosts.yml (physical hosts and guests, plus extra_ips).
+    A guest name used twice (the two caddy guests) becomes <name>-<vmid>. Addresses that
+    are not IPv4 (a guest on "dhcp") are left out and arrive as other/unknown-<ip>. -#}
+{%- set inv = rsyslog_receiver_inventory -%}
+{%- set guests = inv.guests.lxc + inv.guests.vm -%}
+{%- set guest_names = guests | map(attribute='name') | list -%}
+{%- set table = [] -%}
+{%- for h in inv.physical_hosts -%}
+{%-   for ip in [h.ip] + (h.extra_ips | default([])) -%}
+{%-     if ip is string and ip is match('^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$') -%}
+{%-       set _ = table.append({'index': ip, 'value': h.name}) -%}
+{%-     endif -%}
+{%-   endfor -%}
+{%- endfor -%}
+{%- for g in guests -%}
+{%-   set name = g.name if guest_names.count(g.name) == 1 else g.name ~ '-' ~ g.id -%}
+{%-   for ip in [g.ip] + (g.extra_ips | default([])) -%}
+{%-     if ip is string and ip is match('^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$') -%}
+{%-       set _ = table.append({'index': ip, 'value': name}) -%}
+{%-     endif -%}
+{%-   endfor -%}
+{%- endfor -%}
+{{ {'version': 1, 'nomatch': '', 'type': 'string', 'table': table} | to_nice_json }}

@@ -1,0 +1,75 @@
+# Managed by iac/ansible/roles/rsyslog_receiver. Do not edit on the host.
+#
+# Files incoming syslog under {{ rsyslog_receiver_logs_root }}/{hosts,services,other}/.
+# The sender is the source IP looked up in homelab-senders.json (rendered from
+# inventory/hosts.yml). The hostname a sender puts in its message never chooses a
+# folder. Over TCP a sender cannot file its logs under another host's name; over UDP the
+# source address itself can be forged by any LAN device.
+#
+#   IP not in inventory      -> other/unknown-<ip>/<program>.log
+#   noise program            -> other/<sender>/<program>.log
+#   service program          -> services/<service>/<sender>.log
+#   anything else            -> hosts/<sender>/<program>.log
+
+module(load="imudp")
+input(type="imudp" port="{{ rsyslog_receiver_port }}" ruleset="remote")
+module(load="imtcp")
+input(type="imtcp" port="{{ rsyslog_receiver_port }}" ruleset="remote")
+
+lookup_table(name="homelab_senders" file="{{ rsyslog_receiver_conf_dir }}/homelab-senders.json" reloadOnHUP="on")
+lookup_table(name="homelab_programs" file="{{ rsyslog_receiver_conf_dir }}/homelab-programs.json" reloadOnHUP="on")
+
+# Every dynamic part is sanitised twice: the ruleset keeps only a safe name
+# (starts with a letter or digit, no "/", so no ".." or hidden names), and
+# secpath-replace turns any remaining "/" into "_".
+template(name="HomelabPath" type="string"
+         string="{{ rsyslog_receiver_logs_root }}/%$!class%/%$!dir:::secpath-replace%/%$!file:::secpath-replace%.log")
+
+# The usual file format plus the source IP; %HOSTNAME% stays as the sender wrote it.
+template(name="HomelabLine" type="string"
+         string="%TIMESTAMP:::date-rfc3339% %HOSTNAME% %fromhost-ip% %syslogtag%%msg:::sp-if-no-1st-sp%%msg:::drop-last-lf%\n")
+
+ruleset(name="remote") {
+    set $!sender = lookup("homelab_senders", $fromhost-ip);
+
+    # First safe run of characters; an empty or all-punctuation name has none.
+    set $!prog = re_extract($programname, "[A-Za-z0-9][A-Za-z0-9._+-]*", 0, 0, "unknown-program");
+
+    # One file for every ansible module name ("ansible-ansible.builtin.stat", ...).
+    if ($!prog startswith "ansible-") then {
+        set $!prog = "ansible";
+    }
+
+    # HA add-ons log as app_<hash>_<name> or app_core_<name>: file them as <name>.
+    set $!kind = "";
+    if ($!prog startswith "app_") then {
+        set $!prog = re_extract($!prog, "^app_[0-9a-z]+_([A-Za-z0-9][A-Za-z0-9._+-]*)", 0, 1, $!prog);
+        set $!kind = "service";
+    } else if ($!prog startswith "hassio_") then {
+        set $!kind = "service";
+    } else {
+        set $!kind = lookup("homelab_programs", $!prog);
+    }
+
+    if ($!sender == "") then {
+        set $!class = "other";
+        set $!dir = "unknown-" & re_extract($fromhost-ip, "[0-9A-Fa-f.:]+", 0, 0, "noip");
+        set $!file = $!prog;
+    } else if ($!kind == "noise") then {
+        set $!class = "other";
+        set $!dir = $!sender;
+        set $!file = $!prog;
+    } else if ($!kind == "service") then {
+        set $!class = "services";
+        set $!dir = $!prog;
+        set $!file = $!sender;
+    } else {
+        set $!class = "hosts";
+        set $!dir = $!sender;
+        set $!file = $!prog;
+    }
+
+    action(type="omfile" dynaFile="HomelabPath" template="HomelabLine"
+           dynaFileCacheSize="{{ rsyslog_receiver_dyna_cache_size }}"
+           createDirs="on" dirCreateMode="0755" fileCreateMode="0640")
+}

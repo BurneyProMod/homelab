@@ -326,3 +326,14 @@ backups:
     target: none
     state: none found; Hyper Backup not installed on DSM (its pkgctl unit fails). Open risk, user to decide target.
     verified: "2026-12-12"
+
+# Central syslog tree on the Synology (written by CT 115, see services.yml "syslog receiver")
+syslog_tree:
+  path: /volume1/homelab/logs
+  seen_as: /mnt/synology/homelab/logs (CT 115), /mnt/syn/logs (burndev)
+  live_layout: logs/rsyslog/<sender hostname>/<program>.log, written by the hand-made receiver
+  live_size: 18 GB, no rotation (OPNsense filterlog.log alone is 8.7 GB, about 68 MB/day)
+  other_folders: summaries/ (not touched by syslog)
+  desired_layout: logs/{hosts,services,other}/ by iac/ansible/roles/rsyslog_receiver, daily rotation, 30 days
+  state: new layout not deployed; CT-root cannot create folders under logs/ (dr-xr-xr-x in the guest), to be solved first
+  verified: "2026-12-15"

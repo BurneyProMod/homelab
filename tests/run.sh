@@ -18,6 +18,10 @@ for t in bash python3 git awk sed grep md5sum mktemp xargs flock timeout find ta
   command -v "$t" >/dev/null || missing+=("$t")
 done
 python3 -c 'import yaml' 2>/dev/null || missing+=("python3-yaml")
+# sbin tools (tests/test_rsyslog.sh): real rsyslogd and logrotate, not fakes.
+for t in /usr/sbin/rsyslogd /usr/sbin/logrotate; do
+  [ -x "$t" ] || missing+=("$t")
+done
 if [ ${#missing[@]} -gt 0 ]; then
   echo "tests/run.sh: missing required tools: ${missing[*]} (use make validate-container)" >&2
   exit 2

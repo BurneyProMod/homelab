@@ -1,0 +1,14 @@
+---
+# Order matters: the drop-in must be loaded before rsyslog restarts.
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: rsyslog_receiver_manage_service | bool
+
+# A restart, not a reload: rsyslog does not re-read its configuration on HUP.
+# Senders on TCP reconnect; UDP messages sent during the restart are lost.
+- name: Restart rsyslog
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    state: restarted
+  when: rsyslog_receiver_manage_service | bool

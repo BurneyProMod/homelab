@@ -1,0 +1,9 @@
+---
+# Runs roles/rsyslog_receiver on localhost into a sandbox (tests/test_rsyslog.sh).
+# No inventory, no remote hosts; paths and commands come from -e.
+- name: rsyslog receiver role
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - rsyslog_receiver

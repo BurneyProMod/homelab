@@ -1,0 +1,13 @@
+# Minimal inventory/hosts.yml shape for tests/test_rsyslog.sh. Addresses are loopback so
+# the tests can send "from" each one: 127.0.0.1 is the known sender testhost, 127.0.0.2 is
+# deliberately not listed (an unknown sender), operations/kwsdisplay are the forward targets.
+physical_hosts:
+  - {id: testhost, name: testhost, ip: 127.0.0.1}
+  - {id: kwsdisplay, name: kwsdisplay, ip: 127.0.0.6}
+guests:
+  lxc:
+    - {id: 115, name: operations, ip: 127.0.0.5}
+    - {id: 201, name: twin, ip: 127.0.0.3}
+    - {id: 202, name: twin, ip: 127.0.0.4}
+    - {id: 203, name: leased, ip: dhcp}
+  vm: []
