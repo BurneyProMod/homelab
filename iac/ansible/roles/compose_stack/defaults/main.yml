@@ -3,8 +3,8 @@
 compose_stack_root: "{{ playbook_dir }}/../../docker"
 # Secrets on the controller (burndev). Per stack, both optional:
 #   docker-<stack>.env       copied verbatim to <live dir>/.env (mode 0600)
-#   docker-<stack>.tmpl.env  KEY=value pairs for *.j2 files ({{ stack_secrets.KEY }}),
-#                            Compose .env syntax (filter_plugins/dotenv.py)
+#   docker-<stack>.tmpl.yml  NAME: "value" pairs (YAML) for *.j2 files
+#                            ({{ stack_secrets.NAME }})
 #   docker-<stack>.files/    secret files, same relative paths as in the stack
 #                            directory; installed 0600, never diffed
 compose_stack_secrets_dir: "{{ lookup('env', 'HOME') }}/.secrets"

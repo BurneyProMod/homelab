@@ -7,7 +7,7 @@
 - `.env.example` — key names of the `.env` (values: `~/.secrets/docker-<stack>.env`)
 - other files — copied next to the compose file (subdirectories are created);
   `*.j2` files are templated with `stack_secrets` from
-  `~/.secrets/docker-<stack>.tmpl.env`, read with Compose's `.env` rules
+  `~/.secrets/docker-<stack>.tmpl.yml` (YAML, `NAME: "value"`)
   (quotes, `export`, inline ` #` comments; a `$` must be single-quoted)
 
 Secret files, such as a compose `secrets:` file (e.g. monitoring's

@@ -28,7 +28,7 @@ promtool), and runs `make validate rules-test` there with no network.
 | ansible-core, ansible-lint, yamllint, shellcheck (2.19, 26.11, 1.38, 0.11) | `make lint`, every playbook | `make ansible-deps` (pinned in `iac/ansible/requirements.txt` / `.yml`, into `iac/ansible/.venv`) |
 | kubectl (1.36) with the pinned k3s context | `check-k8s-drift.sh`, `deploy-k8s.sh`, `make audit`, `make k8s-validate-live` | `scripts/lib-context.sh` refuses any other context |
 | SSH keys: `~/.ssh/id_ed25519_npburney_burndev` (Ansible, hosts), root on the Proxmox nodes | deploys, drift checks, `make audit` | see `iac/ansible/inventory/group_vars/all.yml` |
-| Secrets: `~/.secrets/docker-*.env`, `docker-*.tmpl.env`, `docker-caddy.env`, `secrets/homelab.env` | stack, Caddy and runner deploys | never committed; names in each stack's `.env.example` / `tmpl.env.example` |
+| Secrets: `~/.secrets/docker-*.env`, `docker-*.tmpl.yml`, `docker-caddy.env`, `secrets/homelab.env` | stack, Caddy and runner deploys | never committed; names in each stack's `.env.example` / `tmpl.yml.example` |
 
 ## Exit codes
 
@@ -88,7 +88,7 @@ hide it.
 | Services, network, storage records | `inventory/{services,network,storage}.yml` | `network.yml public_hosts` is checked against the Caddyfile | — | `make validate` (`edge`, inventory rules) |
 | Backup runner settings | `inventory/backup.yml` | the backup plan (`backup_plan.py`; nothing generated) | `deploy-backup-runner.sh` | `check-backup-runner-drift.sh` |
 | Compose stacks | `iac/docker/<host>/<stack>/` (`_shared/` for all hosts) | — | `make deploy-stacks` | `make stacks-check` |
-| Stack secrets | `~/.secrets/docker-<stack>.env` / `.tmpl.env` on burndev | names listed in `.env.example` / `tmpl.env.example` (policy rule `env`) | `make deploy-stacks` | `make stacks-check` |
+| Stack secrets | `~/.secrets/docker-<stack>.env` / `.tmpl.yml` on burndev | names listed in `.env.example` / `tmpl.yml.example` (policy rule `env`) | `make deploy-stacks` | `make stacks-check` |
 | Edge Caddy + keepalived | `config/caddy/` (`keepalived.conf.tmpl`; per-node values in `inventory/hosts.yml`) | — | `deploy-caddy.sh` | `check-caddy-drift.sh` |
 | k3s apps | `iac/kubernetes/` | — | `deploy-k8s.sh` | `check-k8s-drift.sh` |
 | Policy exceptions | `iac/docker/policy.yml` (each with a reason) | `check-policy.py`, `validate-inventory.py` | — | `make validate` |

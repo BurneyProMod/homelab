@@ -118,6 +118,34 @@ $EDITOR secrets/homelab.env
 
 Never commit `secrets/homelab.env`.
 
+### Template secrets
+
+`*.j2` files in a stack are filled from `~/.secrets/docker-<stack>.tmpl.yml` on
+burndev, a YAML mapping with every value quoted:
+
+```yaml
+NAME: "value"
+```
+
+Inside double quotes write `"` as `\"` and `\` as `\\`. Whole `.env` files
+(`docker-<stack>.env`) keep their format.
+
+**Migrating the old `.tmpl.env` files (once, before the next deploy of those
+stacks; their deploys fail until then):**
+
+```bash
+iac/ansible/.venv/bin/python scripts/migrate-stack-secrets.py
+```
+
+```bash
+make stacks-check
+```
+
+It writes each `.tmpl.yml` beside the old file, confirms the values read back
+identical and prints only file names and counts. `make stacks-check` must show
+no change to the templated files. Only then delete the `.tmpl.env` files, and
+delete `scripts/migrate-stack-secrets.py` in the next commit.
+
 ### Secrets backup
 
 The nightly burndev config backup also writes an encrypted copy of
