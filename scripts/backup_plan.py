@@ -13,8 +13,8 @@ Usage: backup_plan.py KIND
   postgres    label  ip  container  user  scope  database
   k3s         name   ip                            (running guests with role k3s)
   runner      vmid   node  ip  schedule            (the backup runner LXC)
-  targets     KIND:LABEL, one per line, sorted (what a run must cover; the
-              backup checks what it parsed from the lists above against it)
+  targets     KIND:LABEL, one per line, sorted
+  run         all copy jobs, each prefixed by kind, from one inventory read
   check       validate only; prints a summary
 
 Output contract, for `IFS=$'\\t' read -r ...` in bash: one line per entry,
@@ -222,7 +222,7 @@ def _plan(hosts: dict, cfg: dict) -> dict:
 
 
 def main(argv: list[str]) -> int:
-    kinds = ("guests", "standalone", "postgres", "k3s", "runner", "targets", "check")
+    kinds = ("guests", "standalone", "postgres", "k3s", "runner", "targets", "check", "run")
     if len(argv) != 2 or argv[1] not in kinds:
         print(f"usage: {Path(argv[0]).name} {{{','.join(kinds)}}}", file=sys.stderr)
         return 2
@@ -232,6 +232,11 @@ def main(argv: list[str]) -> int:
     except PlanError as exc:
         print(f"backup plan: {exc}", file=sys.stderr)
         return 1
+    if argv[1] == "run":
+        for kind in ("guests", "standalone", "postgres", "k3s"):
+            for row in plan[kind]:
+                print(kind, *row, sep="\t")
+        return 0
     if argv[1] == "check":
         print("OK: backup plan: " + ", ".join(f"{len(v)} {k}" for k, v in plan.items() if k != "by_vmid"))
         return 0

@@ -55,7 +55,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(1, str(Path(__file__).resolve().parent.parent / "iac/ansible/roles/compose_stack/filter_plugins"))
-from compose_changes import compose_declaration_errors, compose_restarts  # noqa: E402
+from compose_changes import compose_declaration_errors, compose_files, compose_restarts  # noqa: E402
 from k8s_policy import manifest_violations, rollout_violations  # noqa: E402
 from compose_policy import (autoheal_violations, config_file_credentials,  # noqa: E402
                             docker_socket_violations, env_example_violations,
@@ -121,17 +121,6 @@ listed = {key for group in keys.values() for key in group.values()}
 compose_docs = {}
 require_compose()
 
-def stack_files(stack_dir: Path) -> list[str]:
-    """What roles/compose_stack deploys besides compose.yaml (.j2 as rendered)."""
-    skip = {"compose.yaml", "live-path", ".env.example", "tmpl.yml.example"}
-    out = []
-    for f in sorted(stack_dir.rglob("*")):
-        if f.is_file() and f.name not in skip and "__pycache__" not in f.parts:
-            rel = f.relative_to(stack_dir).as_posix()
-            out.append(rel[:-3] if rel.endswith(".j2") else rel)
-    return out
-
-
 used_exemptions: set[str] = set()
 for compose in sorted(STACKS.glob("*/*/compose.yaml")):
     key = f"{compose.parent.parent.name}/{compose.parent.name}"
@@ -158,7 +147,8 @@ for compose in sorted(STACKS.glob("*/*/compose.yaml")):
         err("env", f"{key}: {v}")
     for v in compose_declaration_errors(doc):
         err("changes", f"{key}/{v}")
-    for v in compose_restarts(doc, stack_files(compose.parent))["undeclared"]:
+    configs = [f["dest"] for f in compose_files(compose.parent) if f["kind"] != "compose"]
+    for v in compose_restarts(doc, configs)["undeclared"]:
         err("changes", f"{key}: {v} changes would restart nothing (declare it, see the changes rule)")
     for name, svc in (doc.get("services") or {}).items():
         sid = f"{key}/{name}"

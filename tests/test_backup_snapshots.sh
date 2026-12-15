@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Recovery points: staged, hard-linked (rsync --link-dest), retained 7 daily +
-# 4 weekly. See the "Recovery points" section of scripts/backup-app-data.sh.
+# 4 weekly. See scripts/backup_snapshot.py.
 
 ORIG=("default Deployment web 1")
 SNAPS() { echo "$NAS_ROOT/backups/homelab/snapshots"; }

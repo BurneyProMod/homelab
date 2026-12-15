@@ -44,9 +44,30 @@ compose_preexisting_bad(ps_stdout, cfg)
 """
 import json
 import posixpath
+from pathlib import Path
 
 ON_CHANGE = "x-homelab-on-change"
 NO_RESTART = "x-homelab-no-restart"
+
+
+def compose_files(source, compose_name="compose.yaml", env=None, secrets=None):
+    """One controller-side file list for policy, staging, rollback and deploy."""
+    source = Path(source)
+    files = [{"src": str(source / "compose.yaml"), "dest": compose_name, "kind": "compose"}]
+    skip = {"compose.yaml", "live-path", ".env.example", "tmpl.yml.example"}
+    for path in sorted(source.rglob("*")):
+        if path.name in skip or "__pycache__" in path.parts or path.is_symlink() or not path.is_file():
+            continue
+        rel = path.relative_to(source).as_posix()
+        kind = "template" if rel.endswith(".j2") else "config"
+        files.append({"src": str(path), "dest": rel.removesuffix(".j2"), "kind": kind})
+    if env and Path(env).is_file():
+        files.append({"src": env, "dest": ".env", "kind": "env"})
+    if secrets and Path(secrets).is_dir():
+        for path in sorted(Path(secrets).rglob("*")):
+            if path.is_file() and not path.is_symlink():
+                files.append({"src": str(path), "dest": path.relative_to(secrets).as_posix(), "kind": "secret"})
+    return files
 
 
 def _norm(declared):
@@ -173,7 +194,8 @@ def compose_preexisting_bad(ps_stdout, cfg):
 
 class FilterModule:
     def filters(self):
-        return {"compose_restarts": compose_restarts,
+        return {"compose_files": compose_files,
+                "compose_restarts": compose_restarts,
                 "compose_declaration_errors": compose_declaration_errors,
                 "compose_model_changes": compose_model_changes,
                 "compose_unhealthy": compose_unhealthy,

@@ -66,72 +66,69 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8)
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"; }
 
-# ── Per-target state ─────────────────────────────────────────────────────────
-# Every target (guest:, standalone:, postgres:, k3s:) records its source,
-# start/end time, artifact and errors. They go into backup-status.json under
-# "targets" so monitoring can tell which target failed and when each last
-# succeeded.
+# Keep just the active target. Each finished row goes to backup_snapshot.py.
 FAILURES=0
-declare -A FAILED_TARGETS=() T_SOURCE=() T_START=() T_END=() T_ARTIFACT=() T_ERRORS=() T_DIR=() T_PARTS=()
-TARGET_ORDER=()
+RESULTS=()
 CUR_TARGET=""
-TOTAL_TARGETS=0
 warn() {
   log "  WARN: $*"
   FAILURES=$((FAILURES + 1))
-  if [ -n "$CUR_TARGET" ]; then
-    FAILED_TARGETS["$CUR_TARGET"]=1
-    T_ERRORS["$CUR_TARGET"]+="$*; "
-  fi
-  return 0
+  if [ -n "$CUR_TARGET" ]; then ERRORS+="$*; "; fi
 }
+
 end_target() {
-  [ -n "$CUR_TARGET" ] && T_END["$CUR_TARGET"]="$(date +%s)"
+  [ -n "$CUR_TARGET" ] || return 0
+  local row
+  printf -v row '%s\t%s\t%s\t%s\t%s\t%s\t%s' "$CUR_TARGET" "$SOURCE" "$FOLDER" \
+    "$STARTED" "$(date +%s)" "$ARTIFACT" "$ERRORS"
+  RESULTS+=("$row$PARTS")
   CUR_TARGET=""
 }
-begin_target() { # name source dir(relative to BACKUP_ROOT)
+
+begin_target() { # name source relative-directory
   end_target
-  T_DIR["$1"]="$3"
-  CUR_TARGET="$1"
-  TOTAL_TARGETS=$((TOTAL_TARGETS + 1))
-  TARGET_ORDER+=("$1")
-  T_SOURCE["$1"]="$2"
-  T_START["$1"]="$(date +%s)"
+  CUR_TARGET="$1" SOURCE="$2" FOLDER="$3"
+  STARTED="$(date +%s)"
+  ARTIFACT="" ERRORS="" PARTS=""
 }
-set_artifact() { [ -n "$CUR_TARGET" ] && T_ARTIFACT["$CUR_TARGET"]="$1"; return 0; }
-# expect_part rel: something the current target's copy must contain, relative
-# to the target dir. SNAPSHOT.json records these, so restore_checks.py can tell
-# that one is gone instead of only checking what survived.
-expect_part() { T_PARTS["$CUR_TARGET"]+="$1"$'\n'; }
+
+expect_part() { PARTS+=$'\t'"$1"; }
 # mark_done dir: stamp a cleanly completed target. Monitoring reads the stamp
 # because rsync -a keeps source mtimes, so file times alone look stale.
 mark_done() {
   $DRY_RUN && return 0
-  [ -n "${FAILED_TARGETS[$CUR_TARGET]:-}" ] && return 0
+  [ -n "$ERRORS" ] && return 0
   mkdir -p "$1"
   date +%s > "$1/.last-success.tmp" && mv -f "$1/.last-success.tmp" "$1/.last-success"
 }
 
 # ── Exit handling ────────────────────────────────────────────────────────────
 # Anything stopped for a consistent copy is restarted if the run dies.
-# PENDING_STARTS entries: target|jump|compose-file|services(space separated)|how
-#   how: stop (resume with start) or pause (resume with unpause)
 PENDING_STARTS=()
-K3S_SCALED=false     # true while a k3s quiesce may have left changes to undo
-K3S_LEASE=false      # true while this run holds the cluster maintenance lease
-resume_verb() { [ "$1" = pause ] && echo unpause || echo start; }
-# The log word for each docker compose verb used here.
-verb_ing() { case "$1" in stop) echo stopping ;; pause) echo pausing ;; start) echo starting ;; unpause) echo unpausing ;; esac; }
+K3S_SCALED=false
+K3S_LEASE=false
 
-on_exit() {
-  local e target jump cf services how
+verb_ing() {
+  case "$1" in
+    pause|unpause) echo "${1%e}ing" ;;
+    stop) echo stopping ;;
+    start) echo starting ;;
+  esac
+}
+
+resume_services() {
+  local e target jump cf services verb
   for e in "${PENDING_STARTS[@]}"; do
-    IFS='|' read -r target jump cf services how <<< "$e"
-    log "  run ended with $cf held ($how) on $target; resuming: $services"
-    ssh_run "$target" "$jump" "docker compose -f '$cf' $(resume_verb "$how") $services" >>"$LOG_FILE" 2>&1 \
-      || log "  WARN: RESUME FAILED for $cf on $target - manual intervention required"
+    IFS='|' read -r target jump cf services verb <<< "$e"
+    log "  $(verb_ing "$verb") $cf ($services)"
+    ssh_run "$target" "$jump" "docker compose -f '$cf' $verb $services" >>"$LOG_FILE" 2>&1 \
+      || warn "${verb^^} FAILED for $cf on $target - manual intervention required"
   done
   PENDING_STARTS=()
+}
+
+on_exit() {
+  resume_services
   if $K3S_SCALED; then
     log "  run ended with k3s workloads scaled down; restoring"
   fi
@@ -162,51 +159,32 @@ preflight() {
 # /etc/caddy -> etc_caddy ; /var/lib/caddy -> var_lib_caddy
 dir_slug() { echo "$1" | sed -e 's#^/##' -e 's#/#_#g'; }
 
-# ── Plan (source of truth: inventory/, through scripts/backup_plan.py) ─────────
-# One planner call per list; any inventory problem fails the planner, and so
-# the whole run, before anything is touched. Each list keeps the planner's own
-# lines: fields are tab-separated and never empty ("-" for none), so
-# `IFS=$'\t' read` keeps every field in place. A line with the wrong number of
-# fields, or an empty one, aborts the run rather than shifting what follows.
-plan() { # array kind fields
-  local __out __bad
-  if ! __out="$(python3 "$REPO_DIR/scripts/backup_plan.py" "$2")"; then
-    log "ERROR: the backup plan ($2) could not be read from the inventory. Aborting."
-    exit 1
-  fi
-  __bad="$(awk -F'\t' -v n="$3" '$0 != "" { bad = NF != n; for (i = 1; i <= NF; i++) if ($i == "") bad = 1; if (bad) print }' <<< "$__out")"
-  if [ -n "$__bad" ]; then
-    log "ERROR: malformed line in the backup plan ($2): $(head -1 <<< "$__bad"). Aborting."
-    exit 1
-  fi
-  mapfile -t "$1" < <(sed '/^$/d' <<< "$__out")
-}
+# Validate every row before the first SSH call. Empty fields shift Bash's tab parser.
 load_plan() {
-  plan GUESTS guests 6           # label ip type jump pause sources
-  plan STANDALONE standalone 6   # label ip ssh_user type jump sources
-  plan PG_TARGETS postgres 6     # label ip container user scope database
-  plan K3S_NODES k3s 2           # name ip
-  plan EXPECTED targets 1        # kind:label
-
-  # The lists must cover exactly the planner's own target list.
-  local discovered expected
-  discovered="$( {
-    for e in "${GUESTS[@]}"; do echo "guest:${e%%$'\t'*}"; done
-    for e in "${STANDALONE[@]}"; do echo "standalone:${e%%$'\t'*}"; done
-    for e in "${PG_TARGETS[@]}"; do echo "postgres:${e%%$'\t'*}"; done
-    for e in "${K3S_NODES[@]}"; do echo "k3s:${e%%$'\t'*}"; done
-  } | LC_ALL=C sort)"
-  expected="$(printf '%s\n' "${EXPECTED[@]}" | sed '/^$/d' | LC_ALL=C sort)"
-  if [ -z "$expected" ]; then
-    log "ERROR: the backup plan has no targets. Aborting."
+  local rows kind row
+  GUESTS=() STANDALONE=() PG_TARGETS=() K3S_NODES=()
+  if ! rows="$(python3 "$REPO_DIR/scripts/backup_plan.py" run)"; then
+    log "ERROR: the backup plan could not be read from the inventory"
     exit 1
   fi
-  if [ "$discovered" != "$expected" ]; then
-    log "ERROR: parsed targets differ from the planner's target list. Aborting."
-    log "  missing: $(comm -13 <(echo "$discovered") <(echo "$expected") | tr '\n' ' ')"
-    log "  unexpected: $(comm -23 <(echo "$discovered") <(echo "$expected") | tr '\n' ' ')"
+  if [ -z "$rows" ]; then log "ERROR: the backup plan has no targets"; exit 1; fi
+  if ! awk -F'\t' '
+    NF != ($1 == "k3s" ? 3 : 7) { exit 1 }
+    { for (i=1; i<=NF; i++) if ($i=="") exit 1 }
+  ' <<< "$rows"; then
+    log "ERROR: malformed line in the backup plan"
     exit 1
   fi
+  while IFS=$'\t' read -r kind row; do
+    case "$kind" in
+      guests) GUESTS+=("$row") ;;
+      standalone) STANDALONE+=("$row") ;;
+      postgres) PG_TARGETS+=("$row") ;;
+      k3s) K3S_NODES+=("$row") ;;
+      *) log "ERROR: unknown backup kind: $kind"; exit 1 ;;
+    esac
+  done <<< "$rows"
+  EXPECTED=$(( ${#GUESTS[@]} + ${#STANDALONE[@]} + ${#PG_TARGETS[@]} + ${#K3S_NODES[@]} ))
 }
 
 # ── k3s quiesce / restore ────────────────────────────────────────────────────
@@ -306,9 +284,16 @@ ssh_run() { # target [jump] command...
 ssh_cmd() { # jump: the ssh command line rsync should use ("-" = no jump host)
   if [ "$1" != "-" ]; then echo "ssh ${SSH_OPTS[*]} -J $1"; else echo "ssh ${SSH_OPTS[*]}"; fi
 }
-rsync_from() { # target jump src dest
-  local target="$1" jump="$2" src="$3" dest="$4"
-  rsync -aHAX --no-owner --no-group --delete -e "$(ssh_cmd "$jump")" "$target:$src/" "$dest/"
+# Copy a directory or named volume and record the same path for restore.
+copy_dir() { # target jump source destination-base relative-path
+  local target="$1" jump="$2" src="$3" dest="$4/$5"
+  expect_part "$5"
+  log "  rsync $src -> $dest"
+  $DRY_RUN && return 0
+  mkdir -p "$dest"
+  rsync -aHAX --no-owner --no-group --delete -e "$(ssh_cmd "$jump")" \
+    "$target:$src/" "$dest/" 2>>"$LOG_FILE" || warn "rsync failed for $src (host down or path missing?)"
+  capture_owners "$target" "$jump" "$src" "$dest"
 }
 
 # capture_owners: record uid|gid|type|relpath for every entry under srcdir.
@@ -350,92 +335,65 @@ pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
   return 1
 }
 
-# ── Docker / native guests ────────────────────────────────────────────────────
-# Quiesce: only the services that were running are stopped,
-# and only those are started again. If any project cannot be quiesced (no
-# compose file, unreadable state, failed stop) the guest's data is NOT copied:
-# an inconsistent copy would replace the last consistent one.
+# Register recovery before stopping a project: even a failed stop can be partial.
+hold_project() {
+  local target="$1" jump="$2" src="$3" pause="$4" cf running how=stop resume=start
+  if ! cf="$(remote_compose_file "$target" "$jump" "$src")"; then
+    warn "no compose file on guest at $src; cannot quiesce"
+    return 1
+  fi
+  if ! running="$(ssh_run "$target" "$jump" "docker compose -f '$cf' ps --services --status running" 2>>"$LOG_FILE")"; then
+    warn "cannot read running services for $src"
+    return 1
+  fi
+  [ -n "$running" ] || return 0
+  running="${running//$'\n'/ }"
+  if [[ ,$pause, == *",$src,"* ]]; then how=pause; resume=unpause; fi
+  PENDING_STARTS+=("$target|$jump|$cf|$running|$resume")
+  log "  $(verb_ing "$how") $src ($running) for consistent snapshot"
+  if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $how" >>"$LOG_FILE" 2>&1; then
+    warn "$how failed for $src"
+    return 1
+  fi
+}
 
-# backup_guests: one target per guest: quiesce, copy, restart.
+copy_volumes() {
+  local target="$1" jump="$2" base="$3" label="$4" vols v
+  if ! vols="$(ssh_run "$target" "$jump" "docker volume ls -q" 2>>"$LOG_FILE")"; then
+    warn "cannot list docker volumes on $label; volume data not copied"
+    return
+  fi
+  for v in $vols; do
+    [[ $v =~ ^[0-9a-f]{64}$ ]] && continue  # anonymous
+    copy_dir "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$base" "volumes/$v"
+  done
+}
+
 backup_guests() {
+  local entry label ip type jump pause sources target base src
   for entry in "${GUESTS[@]}"; do
     IFS=$'\t' read -r label ip type jump pause sources <<< "$entry"
     target="root@$ip"
     base="$BACKUP_ROOT/$type/$label"
     begin_target "guest:$label" "$target:$sources" "$type/$label"
-    set_artifact "$base"
+    ARTIFACT="$base"
     log "== $label ($target) =="
-    quiesced=true
-    stopped=()   # target|jump|compose-file|services|how
-    if [ "$type" = "docker" ] && ! pg_label "$label" && ! $DRY_RUN; then
+    if [ "$type" = docker ] && ! pg_label "$label" && ! $DRY_RUN; then
       for src in $sources; do
-        if ! cf="$(remote_compose_file "$target" "$jump" "$src")"; then
-          warn "no compose file on guest at $src; cannot quiesce"
-          quiesced=false; break
-        fi
-        if ! running="$(ssh_run "$target" "$jump" "docker compose -f '$cf' ps --services --status running" 2>>"$LOG_FILE")"; then
-          warn "cannot read running services for $src"
-          quiesced=false; break
-        fi
-        running="$(echo "$running" | tr '\n' ' ' | sed 's/ *$//')"
-        if [ -z "$running" ]; then
-          log "  nothing running in $src"
-          continue
-        fi
-        how=stop
-        case ",$pause," in *",$src,"*) how=pause ;; esac
-        e="$target|$jump|$cf|$running|$how"
-        stopped+=("$e"); PENDING_STARTS+=("$e")
-        log "  $(verb_ing "$how") $src ($running) for consistent snapshot"
-        if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $how" >>"$LOG_FILE" 2>&1; then
-          warn "$how failed for $src"
-          quiesced=false; break
-        fi
+        hold_project "$target" "$jump" "$src" "$pause" || break
       done
     fi
-    if ! $quiesced; then
-      warn "copy skipped for $label: not quiesced (previous copy kept)"
+    if [ -n "$ERRORS" ]; then
+      log "  copy skipped for $label: not quiesced (previous copy kept)"
     else
       for src in $sources; do
-        dest="$base/$(dir_slug "$src")"
-        expect_part "$(dir_slug "$src")"
-        log "  rsync $src -> $dest"
-        $DRY_RUN && continue
-        mkdir -p "$dest"
-        if ! rsync_from "$target" "$jump" "$src" "$dest" 2>>"$LOG_FILE"; then
-          warn "rsync failed for $src (host down or path missing?)"
-        fi
-        capture_owners "$target" "$jump" "$src" "$dest"
+        copy_dir "$target" "$jump" "$src" "$base" "$(dir_slug "$src")"
       done
-      if [ "$type" = "docker" ] && ! $DRY_RUN; then
-        # A failed listing is a failed target, never "no volumes": otherwise the
-        # run reports the guest fresh while its volume copies are a day old.
-        if ! vols="$(ssh_run "$target" "$jump" "docker volume ls -q" 2>>"$LOG_FILE")"; then
-          warn "cannot list docker volumes on $label; volume data not copied"
-          vols=""
-        fi
-        # Anonymous volumes (64 hex chars) belong to no compose service.
-        for v in $(grep -vE '^[0-9a-f]{64}$' <<< "$vols" || true); do
-          vdest="$base/volumes/$v"
-          expect_part "volumes/$v"
-          mkdir -p "$vdest"
-          log "  volume $v"
-          if ! rsync_from "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$vdest" 2>>"$LOG_FILE"; then
-            warn "volume rsync failed for $v"
-          fi
-          capture_owners "$target" "$jump" "/var/lib/docker/volumes/$v/_data" "$vdest"
-        done
+      if [ "$type" = docker ] && ! $DRY_RUN; then
+        copy_volumes "$target" "$jump" "$base" "$label"
       fi
     fi
-    for e in "${stopped[@]}"; do
-      IFS='|' read -r _t _j cf services how <<< "$e"
-      verb="$(resume_verb "$how")"
-      log "  $(verb_ing "$verb") $cf ($services)"
-      if ! ssh_run "$target" "$jump" "docker compose -f '$cf' $verb $services" >>"$LOG_FILE" 2>&1; then
-        warn "${verb^^} FAILED for $cf - manual intervention required"
-      fi
-    done
-    PENDING_STARTS=()
+    resume_services
     mark_done "$base"
   done
 }
@@ -452,7 +410,7 @@ backup_standalone() {
     target="$ssh_user@$ip"
     base="$BACKUP_ROOT/$type/$label"
     begin_target "standalone:$label" "$target:$sources" "$type/$label"
-    set_artifact "$base"
+    ARTIFACT="$base"
     log "== $label ($target) =="
     for src in $sources; do
       # "sqlite:/path/to/file.db" takes a consistent online snapshot with the
@@ -474,15 +432,7 @@ backup_standalone() {
         fi
         continue
       fi
-      dest="$base/$(dir_slug "$src")"
-      expect_part "$(dir_slug "$src")"
-      log "  rsync $src -> $dest"
-      $DRY_RUN && continue
-      mkdir -p "$dest"
-      if ! rsync_from "$target" "$jump" "$src" "$dest" 2>>"$LOG_FILE"; then
-        warn "rsync failed for $src (host down or path missing?)"
-      fi
-      capture_owners "$target" "$jump" "$src" "$dest"
+      copy_dir "$target" "$jump" "$src" "$base" "$(dir_slug "$src")"
     done
     mark_done "$base"
   done
@@ -533,7 +483,7 @@ backup_postgres() {
       continue
     fi
     mv -f "$partial" "$out"
-    set_artifact "$out"
+    ARTIFACT="$out"
     log "  OK: $out ($(du -h "$out" | cut -f1))"
     # Retention: names sort by timestamp; drop all but the newest PG_KEEP.
     find "$dest" -maxdepth 1 -name "${prefix}_*.sql" -printf '%f\n' | sort -r \
@@ -561,7 +511,7 @@ backup_k3s() {
       target="npburney@$ip"
       dest="$BACKUP_ROOT/k8s/$label"
       begin_target "k3s:$label" "$target:/var/lib/rancher/k3s/storage" "k8s/$label"
-      set_artifact "$dest"
+      ARTIFACT="$dest"
       expect_part .
       log "== k3s PVCs: $label ($target) =="
       if $DRY_RUN; then
@@ -590,214 +540,17 @@ backup_k3s() {
   fi
 }
 
-# ── Recovery points ──────────────────────────────────────────────────────────
-# The mirror in $BACKUP_ROOT is overwritten in place by every run, so on its
-# own it holds no history and a failed transfer can leave a target half
-# updated. After the mirror is refreshed, a dated recovery point is built:
-#
-#   snapshots/.partial-<ts>/<dir>   staged here, then renamed to
-#   snapshots/<ts>/<dir>            only when every target is in place
-#
-# rsync --link-dest hard-links files unchanged since the previous recovery
-# point, so each point costs only what changed. A target that succeeded this
-# run is taken from the mirror ("fresh"); a target that failed is linked from
-# the previous recovery point ("carried"), never from the possibly partial
-# mirror. SNAPSHOT.json in each point records which is which.
-# Retention: the newest point of each of the 7 most recent days that have one,
-# plus the newest of each of the 4 most recent ISO weeks. It counts days that
-# have points, not calendar days, so a stalled runner never ages out history.
-SNAP_ROOT="$NAS_ROOT/backups/homelab/snapshots"
-SNAP_NAME=""
-
-snapshot_create() {
-  local ts stage prev="" t dir src rc=0 manifest
-  mkdir -p "$SNAP_ROOT"
-  # Staging dirs left by a crashed run are never valid recovery points.
-  find "$SNAP_ROOT" -mindepth 1 -maxdepth 1 -name '.partial-*' -print0 \
-    | while IFS= read -r -d '' d; do rm -rf -- "${d:?}"; done
-  prev="$(find "$SNAP_ROOT" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9-]+T[0-9]+\(-[0-9]+\)?' -printf '%f\n' | sort | tail -1)"
-  local base n=1
-  base="$(date '+%Y-%m-%dT%H%M%S')"; ts="$base"
-  while [ -e "$SNAP_ROOT/$ts" ]; do ts="$base-$n"; n=$((n + 1)); done
-  stage="$SNAP_ROOT/.partial-$ts"
-  manifest="$(mktemp)"
-  mkdir -p "$stage"
-  log "== recovery point $ts (previous: ${prev:-none}) =="
-  for t in "${TARGET_ORDER[@]}"; do
-    dir="${T_DIR[$t]:-}"
-    [ -n "$dir" ] || continue
-    if [ -z "${FAILED_TARGETS[$t]:-}" ] && [ -d "$BACKUP_ROOT/$dir" ]; then
-      src="$BACKUP_ROOT/$dir"; kind=fresh
-    elif [ -n "$prev" ] && [ -d "$SNAP_ROOT/$prev/$dir" ]; then
-      src="$SNAP_ROOT/$prev/$dir"; kind="carried:$prev"
-    else
-      log "  WARN: $t has no good copy to put in recovery point $ts"
-      printf '%s\tmissing\t%s\t\n' "$t" "$dir" >> "$manifest"
-      continue
-    fi
-    mkdir -p "$stage/$dir"
-    local link=()
-    [ -n "$prev" ] && [ -d "$SNAP_ROOT/$prev/$dir" ] && link=(--link-dest="$SNAP_ROOT/$prev/$dir")
-    # --no-owner/--no-group: the runner cannot chown on the NAS (same as the
-    # mirror); ownership lives in the .owners manifests that are copied along.
-    if ! rsync -aH --no-owner --no-group --delete "${link[@]}" "$src/" "$stage/$dir/" 2>>"$LOG_FILE"; then
-      log "  WARN: could not stage $t into recovery point $ts"
-      rc=1
-      break
-    fi
-    printf '%s\t%s\t%s\t%s\n' "$t" "$kind" "$dir" "$(printf '%s' "${T_PARTS[$t]:-}" | tr '\n' '\037')" >> "$manifest"
-  done
-  if [ "$rc" -eq 0 ]; then
-    python3 - "$manifest" "$stage/SNAPSHOT.json" "$ts" "${prev:+$SNAP_ROOT/$prev/SNAPSHOT.json}" <<'PYEOF' || rc=1
-import json, sys
-try:
-    previous = json.load(open(sys.argv[4]))["targets"]
-except (OSError, ValueError, KeyError):
-    previous = {}
-targets = {}
-for line in open(sys.argv[1]):
-    name, kind, d, parts = line.rstrip("\n").split("\t")
-    src, _, frm = kind.partition(":")
-    targets[name] = {"copy": src, "dir": d, **({"from": frm} if frm else {})}
-    if src == "fresh":
-        targets[name]["parts"] = [p for p in parts.split("\x1f") if p]
-    elif src == "carried" and "parts" in previous.get(name, {}):
-        # A carried copy is the older one: expect what it held, not today's plan.
-        targets[name]["parts"] = previous[name]["parts"]
-json.dump({"name": sys.argv[3], "targets": targets}, open(sys.argv[2], "w"), indent=2)
-PYEOF
-  fi
-  rm -f -- "${manifest:?}"
-  if [ "$rc" -ne 0 ] || ! mv -T "$stage" "$SNAP_ROOT/$ts"; then
-    rm -rf -- "${stage:?}"
-    return 1
-  fi
-  SNAP_NAME="$ts"
-  log "  recovery point $ts complete"
-}
-
-snapshot_prune() {
-  local name
-  python3 - "$SNAP_ROOT" <<'PYEOF' | while read -r name; do
-import os, re, sys, datetime as dt
-root = sys.argv[1]
-names = sorted(n for n in os.listdir(root)
-               if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{6}(-\d+)?", n)
-               and os.path.isdir(os.path.join(root, n)))
-if not names:
-    sys.exit(0)
-def day(n): return dt.date.fromisoformat(n[:10])
-newest_per = lambda key: {key(n): n for n in names}  # names sorted: last wins
-daily = newest_per(day)
-weekly = newest_per(lambda n: day(n).isocalendar()[:2])
-keep = set(daily[d] for d in sorted(daily)[-7:]) | set(weekly[w] for w in sorted(weekly)[-4:])
-keep.add(names[-1])
-for n in names:
-    if n not in keep:
-        print(n)
-PYEOF
-    [[ "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}(-[0-9]+)?$ ]] || continue
-    log "  pruning recovery point $name"
-    rm -rf -- "${SNAP_ROOT:?}/${name:?}"
-  done
-}
-
-# finish_run: recovery point, summary and backup-status.json; exit 1 if any
-# target failed.
+# Publish snapshots only after services have resumed. pipefail propagates errors.
 finish_run() {
-  if ! snapshot_create; then
-    warn "recovery point could not be created; previous points are unchanged"
-  else
-    snapshot_prune || warn "recovery point pruning failed"
-  fi
-
-  SIZE="$(du -sh "$BACKUP_ROOT" 2>/dev/null | cut -f1)"
-  NOW_EPOCH="$(date +%s)"
-  EXPECTED_TARGETS=$(( ${#GUESTS[@]} + ${#STANDALONE[@]} + ${#PG_TARGETS[@]} + ${#K3S_NODES[@]} ))
-  FAILED_LIST="$(printf '%s\n' "${!FAILED_TARGETS[@]}" | sort | tr '\n' ' ' | sed 's/ *$//')"
-  COMPLETED_TARGETS=$(( EXPECTED_TARGETS - ${#FAILED_TARGETS[@]} ))
-  # Every expected target must have been reached, or the run ended early.
-  [ "$TOTAL_TARGETS" -lt "$EXPECTED_TARGETS" ] && COMPLETED_TARGETS=$(( TOTAL_TARGETS - ${#FAILED_TARGETS[@]} ))
-  SUCCESS=1
-  if [ "$FAILURES" -gt 0 ]; then
-    log "App-data backup FINISHED WITH $FAILURES FAILURES in ${#FAILED_TARGETS[@]} of $EXPECTED_TARGETS targets: $FAILED_LIST (${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone, ${#PG_TARGETS[@]} pg, ${#K3S_NODES[@]} k3s; $SIZE on disk)"
-    SUCCESS=0
-  else
-    log "App-data backup complete (${#GUESTS[@]} guests, ${#STANDALONE[@]} standalone, ${#PG_TARGETS[@]} pg, ${#K3S_NODES[@]} k3s; $SIZE on disk)"
-  fi
-
-  # Machine-readable status for the monitoring collector.
-  # last_success only moves on a clean run; a failed run keeps the previous value
-  # so the "stale" alert measures time since the last good backup. The same rule
-  # applies per target under "targets".
-  STATUS_FILE="$NAS_ROOT/backups/homelab/backup-status.json"
-  mkdir -p "$NAS_ROOT/backups/homelab"
-  TARGET_TSV="$(mktemp)"
-  for t in "${TARGET_ORDER[@]}"; do
-    r=ok; [ -n "${FAILED_TARGETS[$t]:-}" ] && r=failed
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$t" "$r" "${T_SOURCE[$t]:-}" "${T_START[$t]:-0}" \
-      "${T_END[$t]:-0}" "${T_ARTIFACT[$t]:-}" "${T_ERRORS[$t]:-}" >> "$TARGET_TSV"
-  done
-  # Written to a temp file and renamed: the runner may not own an existing status
-  # file (root squash on the NAS), but it can always replace it in its directory.
-  python3 - "$STATUS_FILE" "$TARGET_TSV" "$NOW_EPOCH" "$SUCCESS" "$EXPECTED_TARGETS" \
-    "$COMPLETED_TARGETS" "$FAILURES" "${#GUESTS[@]}" "${#STANDALONE[@]}" "${#PG_TARGETS[@]}" \
-    "${#K3S_NODES[@]}" "$FAILED_LIST" "$SNAP_NAME" <<'PYEOF'
-import json, os, sys
-(path, tsv, now, success, expected, completed, failures,
- guests, standalone, pg, k3s, failed_list, snap) = sys.argv[1:]
-now, success = int(now), int(success)
-try:
-    prev = json.load(open(path))
-except Exception:
-    prev = {}
-prev_targets = prev.get("targets") or {}
-targets = {}
-for line in open(tsv):
-    name, result, source, started, finished, artifact, errors = line.rstrip("\n").split("\t")
-    last = prev_targets.get(name, {}).get("last_success")
-    targets[name] = {
-        "result": result,
-        "source": source,
-        "started": int(started),
-        "finished": int(finished),
-        "artifact": artifact,
-        "errors": errors.rstrip("; "),
-        "last_success": int(finished) if result == "ok" else last,
-    }
-status = {
-    "last_attempt": now,
-    "last_success": now if success else int(prev.get("last_success", 0) or 0),
-    "success": success,
-    "expected_targets": int(expected),
-    "completed_targets": int(completed),
-    "failures": int(failures),
-    "guests": int(guests),
-    "standalone": int(standalone),
-    "postgres": int(pg),
-    "k3s_nodes": int(k3s),
-    "failed_targets": failed_list,
-    "latest_snapshot": snap or prev.get("latest_snapshot"),
-    "snapshot_created": bool(snap),
-    "targets": targets,
-}
-tmp = f"{path}.tmp.{os.getpid()}"
-with open(tmp, "w") as f:
-    json.dump(status, f, indent=2)
-    f.write("\n")
-os.replace(tmp, path)
-PYEOF
-  rm -f -- "${TARGET_TSV:?}"
-
-  if [ "$SUCCESS" -eq 0 ]; then
-    exit 1
-  fi
+  printf '%s\n' "${RESULTS[@]}" | python3 "$REPO_DIR/scripts/backup_snapshot.py" \
+    "$BACKUP_ROOT" "$EXPECTED" "$FAILURES" 2>&1 | tee -a "$LOG_FILE"
 }
 
 # ── main ─────────────────────────────────────────────────────────────────────
 # The run in order. Everything above only defines functions and settings.
 main() {
   parse_args "$@"
+  if $DRY_RUN && $K3S_RECOVER; then usage >&2; exit 2; fi
   trap on_exit EXIT
   trap 'exit 130' INT TERM
   preflight

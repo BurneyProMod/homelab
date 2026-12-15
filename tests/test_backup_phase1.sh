@@ -38,7 +38,7 @@ test_inventory_problem_aborts_before_any_work() {
   sed -i 's/label: app2,/label: app1,/' "$HOMELAB_INVENTORY_DIR/hosts.yml"
   run_backup
   assert_eq "$RC" 1 "exit code"
-  assert_file_contains "$SANDBOX/out.log" "the backup plan (guests) could not be read from the inventory"
+  assert_file_contains "$SANDBOX/out.log" "the backup plan could not be read from the inventory"
   assert_file_contains "$SANDBOX/out.log" "duplicate backup label app1"
   assert_eq "$(count_calls 'ssh ')" 0 "ssh calls"
   assert_eq "$(count_calls 'rsync ')" 0 "rsync calls"
@@ -221,4 +221,10 @@ test_every_planned_target_is_parsed_including_jumped_ones() {
   assert_eq "$RC" 0 "$(tail -5 "$SANDBOX/out.log")"
   assert_file_lacks "$SANDBOX/out.log" "parsed targets differ"
   assert_file_contains "$FAKE_LOG" "-J root@192.0.2.40"
+}
+
+test_recovery_never_runs_as_a_dry_run() {
+  run_backup --dry-run --k3s-recover
+  assert_eq "$RC" 2
+  assert_eq "$(count_calls 'ssh ')" 0
 }

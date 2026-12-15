@@ -14,6 +14,7 @@ scan is missing or over 36 hours old, check `~/.local/state/homelab/health-check
 | Compose config looks wrong | `make stacks-check HOST=lxc-114` | [Stack files](iac/docker/) and the displayed diff |
 | Public URL fails | `make check CHECK=caddy` | [Caddy routes](config/caddy/Caddyfile) and [network](inventory/network.yml) |
 | k3s app fails | `make check CHECK=k8s` | [Workloads](iac/kubernetes/apps/) and [pod checks](docs/runbook.md#check-k3s-workloads) |
+| App backup failed | `make app-backup-check` | Latest snapshot, stale targets and failure reasons. Add `VMID=114` for one guest. |
 | Backups are late | `make check CHECK=backup-freshness` | Proxmox guest backups. Use `ha-backup` for Home Assistant or `backup-runner` for runner drift. |
 | Unsure what changed | `make audit` | `audit/latest-drift.md` compares live state with the repo |
 

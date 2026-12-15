@@ -1,10 +1,11 @@
-.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-ping ansible-health ansible-proxmox-update-check ansible-proxmox-update help status check
+.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-ping ansible-health ansible-proxmox-update-check ansible-proxmox-update help status check app-backup-check
 
 help:
 	@echo "Troubleshoot on burndev:"
 	@echo "  make status                 Last nightly results and paths to failures"
 	@echo "  make check CHECK=caddy      Run one live check (see README for names)"
 	@echo "  make ansible-health HOST=x  Linux health (omit HOST for all)"
+	@echo "  make app-backup-check       Latest app-data recovery point (optional VMID=x)"
 	@echo "  make audit                  Compare live state with inventory"
 	@echo "  make validate               Offline checks and tests"
 	@echo "Deploy, recovery and maintenance commands: docs/operator-reference.md"
@@ -102,6 +103,9 @@ ansible-proxmox-update-check:
 
 ansible-proxmox-update:
 	$(PLAY) playbooks/update-proxmox.yml
+
+app-backup-check:
+	python3 scripts/check-app-data-freshness.py $(if $(VMID),--vmid "$(VMID)",--all)
 
 backup-check:
 	python3 scripts/check-backup-freshness.py
