@@ -81,7 +81,11 @@ res["alive"] = proc.poll() is None
 # stopping it (under parallel test load it can lag the response). With 30
 # concurrent requests, wait until the files have stopped changing.
 def log_sizes():
-    return {f: os.path.getsize(os.path.join(work, f)) for f in os.listdir(work) if f.startswith("p.jsonl")}
+    """Sizes by name; {} while a rotation renames a file under us."""
+    try:
+        return {f: os.path.getsize(os.path.join(work, f)) for f in os.listdir(work) if f.startswith("p.jsonl")}
+    except FileNotFoundError:
+        return {}
 
 
 if env.get("PROXY_LOG_PROMPTS", "stats") != "off":
