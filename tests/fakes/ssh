@@ -14,6 +14,14 @@ echo "ssh $target $cmd" >> "$FAKE_LOG"
 S="$SANDBOX"
 
 case "$cmd" in
+  "pct exec "*" -- "*)
+    # A Caddy LXC: run the command locally against $SANDBOX/lxc/<id> with the
+    # fake caddy/keepalived/systemctl from $SANDBOX/lxcbin (tests/test_deploy_caddy.sh).
+    id="$(sed -E 's/^pct exec ([0-9]+) -- .*/\1/' <<< "$cmd")"
+    [ -e "$S/lxc-down-$id" ] && { echo "ssh: connect to host: timed out" >&2; exit 255; }
+    ROOT="$S/lxc/$id" LXC_ID="$id" CADDY_BIN="$S/lxcbin/caddy" CADDY_HEALTH_CMD="$S/lxcbin/health" \
+      CADDY_HEALTH_TIMEOUT=0 PATH="$S/lxcbin:$PATH" bash -c "${cmd#*-- }"
+    exit $? ;;
   *"pvesh get "*)
     # Answer from $SANDBOX/pvesh/<path with / as _>.json (tests/fixtures/pve.py).
     path="$(sed -E 's/.*pvesh get ([^ ]+).*/\1/' <<< "$cmd")"

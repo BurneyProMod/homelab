@@ -1,3 +1,4 @@
+# Deployed by scripts/deploy-caddy.sh to LXC 101 and 103; edit here, not on the nodes.
 # Burney Homelab HA Caddy — public-cert architecture (2026-08-07)
 # Nodes: caddy 103 (pve-core, 192.168.1.42, prio 150) + caddy 101 (pve-gpu, 192.168.1.40, prio 100)
 # keepalived VIP 192.168.1.10. Deployed identically to both nodes.

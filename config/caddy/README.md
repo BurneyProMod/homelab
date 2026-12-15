@@ -23,19 +23,37 @@ web services. Live as of 2026-08-07.
 Use the repository as the source of truth:
 
 ```bash
-# Stage config on both nodes (no service restart)
+# Check: stage and validate candidates on both nodes, list what would change.
+# No live file or service is touched.
 bash scripts/deploy-caddy.sh
 
-# Apply staged config by reloading services
-bash scripts/deploy-caddy.sh --reload
+# Deploy (--reload is an accepted alias); --node 101|103 limits it to one node
+bash scripts/deploy-caddy.sh --apply
 ```
 
-`scripts/deploy-caddy.sh` copies the `Caddyfile`, helper scripts, systemd units,
-and per-node `keepalived.conf` from this directory to LXC 103 and 101. It
-installs `/etc/caddy/caddy.env` from `~/.secrets/docker-caddy.env`, validates
-the Caddyfile, and optionally reloads services. The systemd drop-in uses the
-custom binary for start and reload and omits `--environ`, which otherwise logs
-the environment (including secrets) at startup.
+`scripts/deploy-caddy.sh` builds each node's candidate set (`Caddyfile`,
+`caddy.env` from `~/.secrets/docker-caddy.env`, helper scripts,
+`crossroute.service`, per-node `keepalived.conf`, the caddy drop-in), stages it
+in `/root/caddy-stage-<ts>/` and validates it there: `caddy validate` with the
+candidate environment, `keepalived --config-test`, `systemd-analyze verify`,
+`bash -n`. With `--apply`, and only if every node validated, it deploys one
+node at a time, LXC 101 (backup) first, then 103 (VIP master):
+
+1. back up the live files that change to `/root/caddy-rollback-<ts>/files/`;
+2. replace them atomically, keeping each existing file's owner;
+3. restart caddy for env/drop-in changes, reload it for Caddyfile changes,
+   reload keepalived and restart crossroute only if theirs changed;
+4. require caddy and keepalived active and `check_caddy.sh` passing (30 s).
+
+A failure in 3 or 4 restores that node from its backup and stops before the
+next node. The node-side logic is `scripts/lib/caddy-node.sh`. Manual
+rollback: copy `/root/caddy-rollback-<ts>/files/<name>` back to the path in
+that directory's `MANIFEST`, `systemctl daemon-reload`, restart caddy and
+keepalived.
+
+The systemd drop-in uses the custom binary for start and reload and omits
+`--environ`, which otherwise logs the environment (including secrets) at
+startup.
 
 Secrets (`CLOUDFLARE_API_TOKEN`, `PI_BASIC_AUTH_HASH`) live in
 `~/.secrets/docker-caddy.env`. Use `config/caddy/env.example` as a template.
