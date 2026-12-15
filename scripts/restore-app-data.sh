@@ -7,8 +7,9 @@ set -euo pipefail
 #   restore-app-data.sh list
 #   restore-app-data.sh verify [POINT]
 #       Read-only integrity check of a point (default: newest). Fails when a
-#       target is missing, a copied directory has no .owners manifest or a
-#       path listed in it is absent, a Postgres dump lacks pg_dump's
+#       target or anything SNAPSHOT.json records for it is missing, an .owners
+#       manifest is absent, empty, malformed or names a path outside its
+#       directory, or a path listed in it is absent, a Postgres dump lacks pg_dump's
 #       completion marker, or a SQLite snapshot fails PRAGMA integrity_check.
 #       It reads the backup tree; it restores nothing.
 #   restore-app-data.sh restore POINT TARGET [SOURCE] [--to PATH] [--apply]
@@ -49,7 +50,7 @@ SNAP_ROOT="$NAS_ROOT/backups/homelab/snapshots"
 STATE_DIR="${BACKUP_STATE_DIR:-$HOME/.local/state/homelab-backup}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8)
 
-usage() { sed -n '6,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '6,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die() { echo "restore-app-data: $*" >&2; exit 2; }
 
 points() {
@@ -172,6 +173,10 @@ cmd_restore() {
   esac
   if [ "$kind" = sqlite ]; then [ -f "$src" ] || die "$source is not in $target in $point (looked for $src)"
   else [ -d "$src" ] || die "$source is not in $target in $point (looked for $src)"; fi
+  # Ownership is applied on the host as root from this manifest: check it first.
+  if [ "$kind" = dir ]; then
+    python3 "$REPO_DIR/scripts/restore_checks.py" owners "$src" || exit 1
+  fi
   to="${to:-$live.restored-$ts}"
   case "$to" in /*) ;; *) die "--to must be an absolute path" ;; esac
   case "${to%/}/" in
