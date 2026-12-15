@@ -350,10 +350,19 @@ assert got == {"A": "x y", "B": "lit $z # w", "C": "0123", "D": "yes", "E": "", 
     "$d/docker-s.tmpl.yml" || fail "values changed"
   assert_file_lacks "$SANDBOX/m.log" "lit "
   [ -f "$d/docker-s.tmpl.env" ] || fail "original removed"
-  echo 'A: "kept"' > "$d/docker-s.tmpl.yml"
-  "$py" "$REPO_DIR/scripts/migrate-stack-secrets.py" "$d" > "$SANDBOX/m.log" 2>&1
-  assert_file_contains "$SANDBOX/m.log" "SKIPPED"
-  assert_eq "$(cat "$d/docker-s.tmpl.yml")" 'A: "kept"'
+  "$py" "$REPO_DIR/scripts/migrate-stack-secrets.py" "$d" > "$SANDBOX/m.log" 2>&1 || fail "$(cat "$SANDBOX/m.log")"
+  assert_file_contains "$SANDBOX/m.log" "ALREADY docker-s.tmpl.yml holds the same values"
+  local other
+  for other in 'A: "kept-secret"' '{not yaml'; do
+    echo "$other" > "$d/docker-s.tmpl.yml"
+    RC=0; "$py" "$REPO_DIR/scripts/migrate-stack-secrets.py" "$d" > "$SANDBOX/m.log" 2>&1 || RC=$?
+    assert_eq "$RC" 1
+    assert_file_contains "$SANDBOX/m.log" "FAILED  docker-s.tmpl.yml exists and does not hold"
+    assert_file_lacks "$SANDBOX/m.log" "kept-secret"
+    assert_file_lacks "$SANDBOX/m.log" "lit "
+    assert_eq "$(cat "$d/docker-s.tmpl.yml")" "$other"
+  done
+  assert_eq "$(find "$d" -type f | wc -l)" 2 "temporary files left behind"
 }
 
 test_check_mode_reports_no_changes_for_staging() {

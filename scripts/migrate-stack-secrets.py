@@ -3,60 +3,62 @@
 
   iac/ansible/.venv/bin/python scripts/migrate-stack-secrets.py [SECRETS_DIR]
 
-Delete this script once every file is migrated. It reads each file with the
-parser the deploy used until now (taken from git history), writes the YAML
-beside it with mode 0600, and reads it back to confirm every value is
-identical. It never overwrites or deletes anything and never prints a value.
-Exit 1 if any file was not migrated.
+Delete this script and scripts/legacy_dotenv.py once every file is migrated.
+It reads each file with the parser the deploy used until now, and publishes the
+YAML beside it, mode 0600, only after reading it back shows identical values.
+A .tmpl.yml that already exists is compared, never changed: the same values
+count as migrated, anything else fails. It never deletes a secrets file and
+never prints a value. Exit 1 if any file is not migrated.
 """
 import json
 import os
-import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
-PARSER = "iac/ansible/roles/compose_stack/filter_plugins/dotenv.py"
+from legacy_dotenv import dotenv
 
 
-def old_parser():
-    def git(*args):
-        return subprocess.run(["git", "-C", str(ROOT), *args], check=True,
-                              capture_output=True, text=True).stdout
-    removed = git("log", "-1", "--format=%H", "--diff-filter=D", "--", PARSER).strip()
-    scope = {}
-    exec(git("show", f"{removed}^:{PARSER}" if removed else f"HEAD:{PARSER}"), scope)
-    return scope["dotenv"]
-
-
-def migrate(source: Path, parse) -> str:
-    target = source.with_suffix(".yml")
-    if target.exists():
-        return f"SKIPPED {target.name} already exists"
+def holds(path: Path, values: dict) -> bool:
     try:
-        values = parse(source.read_text())
-    except Exception as exc:  # noqa: BLE001 - the parser's messages carry no values
-        return f"FAILED  {source.name}: {exc}"
+        return yaml.safe_load(path.read_text()) == values
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return False   # never reported: these errors quote the content
+
+
+def migrate(source: Path) -> str:
+    target = source.with_suffix(".yml")
+    try:
+        values = dotenv(source.read_text())
+    except (OSError, ValueError) as exc:
+        return f"FAILED  {source.name}: {exc if type(exc).__name__ == 'DotenvError' else 'cannot be read'}"
     # JSON strings are YAML double-quoted strings: nothing can be read back as
     # a number, a boolean or a template.
     text = json.dumps(values, indent=2, ensure_ascii=False) + "\n"
-    try:
-        same = yaml.safe_load(text) == values
-    except yaml.YAMLError:
-        same = False
-    if not same:
-        return f"FAILED  {source.name}: a value would not read back unchanged; convert it by hand"
-    with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-        f.write(text)
-    return f"OK      {target.name}: {len(values)} value(s)"
+    if not target.exists():
+        fd, tmp = tempfile.mkstemp(dir=source.parent, prefix=f".{target.name}.")   # 0600
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(text)
+            if not holds(Path(tmp), values):
+                return f"FAILED  {source.name}: a value would not read back unchanged; convert it by hand"
+            try:
+                os.link(tmp, target)   # atomic, and fails rather than replace
+                return f"OK      {target.name}: {len(values)} value(s)"
+            except FileExistsError:
+                pass   # appeared meanwhile: compare it like any other
+        finally:
+            os.unlink(tmp)
+    if holds(target, values):
+        return f"ALREADY {target.name} holds the same values"
+    return f"FAILED  {target.name} exists and does not hold the values of {source.name}; compare them by hand"
 
 
 def main(argv):
     secrets = Path(argv[1]) if len(argv) > 1 else Path.home() / ".secrets"
-    parse = old_parser()
-    results = [migrate(s, parse) for s in sorted(secrets.glob("docker-*.tmpl.env"))]
+    results = [migrate(s) for s in sorted(secrets.glob("docker-*.tmpl.env"))]
     print("\n".join(results) or f"nothing to migrate in {secrets}")
     return 1 if any(r.startswith("FAILED") for r in results) else 0
 

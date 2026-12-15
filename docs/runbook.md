@@ -142,9 +142,12 @@ make stacks-check
 ```
 
 It writes each `.tmpl.yml` beside the old file, confirms the values read back
-identical and prints only file names and counts. `make stacks-check` must show
+identical and prints only file names and counts. An existing `.tmpl.yml` is
+left as it is: `ALREADY` if it holds the same values, `FAILED` if it does not
+(compare the two files by hand). `make stacks-check` must show
 no change to the templated files. Only then delete the `.tmpl.env` files, and
-delete `scripts/migrate-stack-secrets.py` in the next commit.
+delete `scripts/migrate-stack-secrets.py` and `scripts/legacy_dotenv.py` in the
+next commit.
 
 ### Secrets backup
 
