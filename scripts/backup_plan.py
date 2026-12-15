@@ -122,12 +122,15 @@ def load(inventory_dir: Path) -> dict:
 def _plan(hosts: dict, cfg: dict) -> dict:
     labels: dict[str, str] = {}        # label -> address, for pg_targets
     guests, k3s, all_guests, dest_rows = [], [], [], []
+    holds: dict[int, tuple[str, list[str]]] = {}   # VMID -> (name, targets with its data)
 
     for kind in ("lxc", "vm"):
         for g in hosts["guests"].get(kind) or []:
             all_guests.append(g)
             running = g["state"] == "running"
             b = g.get("backup") or {}
+            holds[int(g["id"])] = (g.get("name", "?"), ([f"guest:{b['label']}"] if b.get("label") else [])
+                                   + ([f"k3s:{g['name']}"] if g.get("role") == "k3s" else []))
             if g.get("role") == "k3s" and running:
                 k3s.append([field(g["name"], f"guest {g['id']} name"),
                             field(g["ip"], f"guest {g['id']} ip")])
@@ -195,6 +198,9 @@ def _plan(hosts: dict, cfg: dict) -> dict:
                          field(t.get("user"), f"pg_target {label} user"), scope,
                          field(t.get("database") if scope == "database" else None, "database", "-")])
 
+    for _, names in holds.values():
+        names += [f"postgres:{p[0]}" for p in postgres if f"guest:{p[0]}" in names]
+
     backup = cfg.get("backup") or {}
     name = backup.get("runner")
     hits = [g for g in all_guests if g.get("name") == name]
@@ -210,7 +216,9 @@ def _plan(hosts: dict, cfg: dict) -> dict:
     targets = sorted([f"guest:{g[0]}" for g in guests] + [f"standalone:{s[0]}" for s in standalone]
                      + [f"postgres:{p[0]}" for p in postgres] + [f"k3s:{k[0]}" for k in k3s])
     return {"guests": guests, "standalone": standalone, "postgres": postgres,
-            "k3s": k3s, "runner": runner, "targets": [[t] for t in targets]}
+            "k3s": k3s, "runner": runner, "targets": [[t] for t in targets],
+            # not a KIND: for check-app-data-freshness.py, stopped guests too
+            "by_vmid": holds}
 
 
 def main(argv: list[str]) -> int:
@@ -225,7 +233,7 @@ def main(argv: list[str]) -> int:
         print(f"backup plan: {exc}", file=sys.stderr)
         return 1
     if argv[1] == "check":
-        print("OK: backup plan: " + ", ".join(f"{len(v)} {k}" for k, v in plan.items()))
+        print("OK: backup plan: " + ", ".join(f"{len(v)} {k}" for k, v in plan.items() if k != "by_vmid"))
         return 0
     sys.stdout.write("".join("\t".join(row) + "\n" for row in plan[argv[1]]))
     return 0
