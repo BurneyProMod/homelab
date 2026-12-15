@@ -283,6 +283,21 @@ EOF2
   assert_eq "$(cat "$SANDBOX/p.log")" ""
 }
 
+test_template_example_must_be_what_the_deploy_accepts() {
+  local S="$SANDBOX/stack" bad
+  mkdir -p "$S"
+  printf 'services: {}\n' > "$S/compose.yaml"
+  printf '{{ stack_secrets.API_TOKEN }}\n' > "$S/conf.j2"
+  for bad in 'API_TOKEN:' 'API_TOKEN: 5' 'API_TOKEN: yes' '- API_TOKEN' 'API_TOKEN: [""]' '1: ""' 'API_TOKEN: "' ''; do
+    printf '%s\n' "$bad" > "$S/tmpl.yml.example"
+    envex "$S"
+    assert_file_contains "$SANDBOX/p.log" "tmpl.yml.example must be a YAML mapping"
+  done
+  printf 'API_TOKEN: ""\n' > "$S/tmpl.yml.example"
+  envex "$S"
+  assert_file_lacks "$SANDBOX/p.log" "tmpl.yml.example"
+}
+
 test_env_file_without_variables_still_needs_an_example() {
   S="$SANDBOX/st"; mkdir -p "$S"
   printf 'services:\n  app: {image: x, env_file: [.env]}\n' > "$S/compose.yaml"
