@@ -1,33 +1,21 @@
-.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check ansible-rsyslog ansible-rsyslog-check ansible-rsyslog-forwarder ansible-rsyslog-forwarder-check validate inventory-lint ansible-ping ansible-health ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test test-image validate-container integration-test lint policy rules-test k8s-validate-live stacks-check deploy-stacks stack-recover audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-ping ansible-health ansible-proxmox-update-check ansible-proxmox-update help status check app-backup-check
 
 help:
-	@echo "Available targets:"
-	@echo "  make validate       - run all validation checks (includes make test)"
-	@echo "  make test           - offline regression tests (tests/, fake ssh/rsync/kubectl)"
-	@echo "  make validate-container - make validate + rules-test in the pinned test image"
-	@echo "  make integration-test   - k3s lease/quiesce and the Compose deploy role against throwaway k3s / Docker daemons"
-	@echo "  make inventory-lint - inventory YAML, Ansible inventory and backup plan"
-	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
-	@echo "  make deploy-stacks HOST=x [STACK=a,b] - deploy Compose stacks to one host"
-	@echo "  make stack-recover HOST=x STACK=s - restore a stack whose rollback was not verified"
-	@echo "  make lint / policy  - yamllint, shellcheck, ansible-lint / repo policy rules"
-	@echo "  make rules-test     - promtool tests of the alert queries (needs promtool or Docker)"
-	@echo "  make audit          - collect live state (read-only) and diff it against the repo"
-	@echo "  make ansible-ping   - check SSH reachability of every host"
-	@echo "  make ansible-health - read-only health report for Linux hosts"
-	@echo "  make ansible-deps   - create iac/ansible/.venv and install pinned collections"
-	@echo "  make ansible-proxmox-update-check - preview Proxmox guest updates"
-	@echo "  make ansible-proxmox-update      - apply Proxmox guest updates (apt only; image"
-	@echo "      pulls are opt-in: -e proxmox_guest_update_compose_pull=true on the playbook)"
-	@echo "  make backup-check                - fail if any backed-up guest has no backup in 28h"
-	@echo "  make ansible-proxmox-nodes-update-check - preview the rolling Proxmox node update"
-	@echo "  make ansible-proxmox-nodes-update  - upgrade and reboot Proxmox nodes one at a time"
-	@echo "  make ansible-proxmox-vzdump-check - preview vzdump.conf changes on Proxmox nodes"
-	@echo "  make ansible-proxmox-vzdump      - apply vzdump.conf on Proxmox nodes"
-	@echo "  make ansible-rsyslog-check       - preview the central syslog receiver on CT 115"
-	@echo "  make ansible-rsyslog             - apply it (restarts rsyslog on CT 115)"
-	@echo "  make ansible-rsyslog-forwarder-check - preview the syslog forwarder (burndev; asks for sudo)"
-	@echo "  make ansible-rsyslog-forwarder   - apply it (restarts rsyslog on the host)"
+	@echo "Troubleshoot on burndev:"
+	@echo "  make status                 Last nightly results and paths to failures"
+	@echo "  make check CHECK=caddy      Run one live check (see README for names)"
+	@echo "  make ansible-health HOST=x  Linux health (omit HOST for all)"
+	@echo "  make app-backup-check       Latest app-data recovery point (optional VMID=x)"
+	@echo "  make audit                  Compare live state with inventory"
+	@echo "  make validate               Offline checks and tests"
+	@echo "Deploy, recovery and maintenance commands: docs/operator-reference.md"
+
+status:
+	@bash scripts/homelab-health-check.sh --status
+
+check:
+	@test -n "$(CHECK)" || { echo "usage: make check CHECK=caddy"; exit 2; }
+	@bash scripts/homelab-health-check.sh "$(CHECK)"
 
 validate: inventory-lint lint policy test
 	@echo "Validation complete."
@@ -37,6 +25,8 @@ audit:
 	python3 scripts/audit/compare.py > audit/latest-drift.md; rc=$$?; echo "drift report: audit/latest-drift.md (exit $$rc: 0 clean, 1 drift, 2 error)"; exit $$rc
 
 V := iac/ansible/.venv/bin
+PLAY := cd iac/ansible && .venv/bin/ansible-playbook
+LIMIT = $(if $(HOST),--limit "$(HOST)")
 # Every *.sh or sh/bash-shebang file (scripts/list-shell-scripts.sh).
 SHELL_SCRIPTS = $(shell scripts/list-shell-scripts.sh)
 
@@ -79,30 +69,29 @@ k8s-validate-live:
 
 # Drift check for every Compose stack (changes nothing).
 stacks-check:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml --check --diff -e stacks_serial=100%
+	$(PLAY) playbooks/deploy-stacks.yml --check --diff -e stacks_serial=100% $(LIMIT)
 
 # make deploy-stacks HOST=lxc-114 [STACK=filebrowser]; HOST is required.
 deploy-stacks:
 	@test -n "$(HOST)" || { echo "usage: make deploy-stacks HOST=<inventory host> [STACK=a,b]"; exit 2; }
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml --diff -l $(HOST) $(if $(STACK),-e compose_stack_only=$(STACK))
+	$(PLAY) playbooks/deploy-stacks.yml --diff -l $(HOST) $(if $(STACK),-e compose_stack_only=$(STACK))
 
 # Restores the files kept in /var/tmp/compose-<stack>.deploy/ by a deploy whose
 # rollback could not be verified, verifies them and the stack, drops the lock.
 stack-recover:
 	@test -n "$(HOST)" -a -n "$(STACK)" || { echo "usage: make stack-recover HOST=<inventory host> STACK=<stack>"; exit 2; }
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/deploy-stacks.yml -l $(HOST) -e compose_stack_recover=true -e compose_stack_only=$(STACK)
+	$(PLAY) playbooks/deploy-stacks.yml -l $(HOST) -e compose_stack_recover=true -e compose_stack_only=$(STACK)
 
 inventory-lint:
 	python3 scripts/validate-inventory.py
 	python3 scripts/backup_plan.py check
-	python3 -m py_compile iac/ansible/inventory/homelab.py
 	python3 scripts/check-ansible-inventory.py
 
 ansible-ping:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/ping.yml
+	$(PLAY) playbooks/ping.yml $(LIMIT)
 
 ansible-health:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/health.yml
+	$(PLAY) playbooks/health.yml $(LIMIT)
 
 ansible-deps:
 	cd iac/ansible && python3 -m venv .venv
@@ -110,34 +99,37 @@ ansible-deps:
 	cd iac/ansible && .venv/bin/ansible-galaxy collection install -r requirements.yml -p collections
 
 ansible-proxmox-update-check:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox.yml --check
+	$(PLAY) playbooks/update-proxmox.yml --check
 
 ansible-proxmox-update:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox.yml
+	$(PLAY) playbooks/update-proxmox.yml
+
+app-backup-check:
+	python3 scripts/check-app-data-freshness.py $(if $(VMID),--vmid "$(VMID)",--all)
 
 backup-check:
 	python3 scripts/check-backup-freshness.py
 
 ansible-proxmox-vzdump-check:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/proxmox-vzdump.yml --check --diff
+	$(PLAY) playbooks/proxmox-vzdump.yml --check --diff
 
 ansible-proxmox-vzdump:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/proxmox-vzdump.yml --diff
+	$(PLAY) playbooks/proxmox-vzdump.yml --diff
 
 ansible-rsyslog-check:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/rsyslog-receiver.yml --check --diff
+	$(PLAY) playbooks/rsyslog-receiver.yml --check --diff
 
 ansible-rsyslog:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/rsyslog-receiver.yml --diff
+	$(PLAY) playbooks/rsyslog-receiver.yml --diff
 
 ansible-rsyslog-forwarder-check:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/rsyslog-forwarder.yml --check --diff -K
+	$(PLAY) playbooks/rsyslog-forwarder.yml --check --diff -K
 
 ansible-rsyslog-forwarder:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/rsyslog-forwarder.yml --diff -K
+	$(PLAY) playbooks/rsyslog-forwarder.yml --diff -K
 
 ansible-proxmox-nodes-update-check:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox-nodes.yml --check
+	$(PLAY) playbooks/update-proxmox-nodes.yml --check
 
 ansible-proxmox-nodes-update:
-	cd iac/ansible && .venv/bin/ansible-playbook playbooks/update-proxmox-nodes.yml
+	$(PLAY) playbooks/update-proxmox-nodes.yml

@@ -63,15 +63,20 @@ check form first and read its diff.
 | `backup-app-data.sh --k3s-recover` (on the runner) | the k3s API | restores workloads a backup left scaled down/suspended | `k3s_maintenance.py ... pending` |
 | `make integration-test` | the repo | a throwaway privileged k3s container | — |
 | `make k8s-validate-live` | `iac/kubernetes`, the k3s API (discovery only) | nothing (`--dry-run=client`) | — |
+| `make app-backup-check [VMID=114]` | app-data status and latest snapshot manifest on the NAS | nothing | [Check failures](runbook.md#diagnose-an-app-data-backup) |
 | `make inventory-lint` | `inventory/hosts.yml`, `inventory/backup.yml` | nothing | — |
 | `make audit` | every host over SSH, the k3s API (read-only) | writes `audit/<date>/raw/`, `audit/latest-drift.md` (gitignored) | — |
-| `make stacks-check` | every stack host | nothing (Ansible `--check --diff`) | — |
+| `make status` | latest nightly metrics on burndev | nothing | 0 clean, 1 findings, 2 incomplete or stale (script exit codes) |
+| `make check CHECK=k8s` | one check from the [troubleshooting table](../README.md) | local logs and check evidence | printed rc |
+| `make stacks-check [HOST=h]` | one or all stack hosts | nothing (Ansible `--check --diff`) | — |
 | `make deploy-stacks HOST=h [STACK=a,b]` | repo stack dir, `~/.secrets/docker-<stack>.env`, `.tmpl.yml`, `.files/` | that host's stack files; `up -d`, then restarts the services that declare a changed file (`x-homelab-on-change`); refuses undeclared files; on failure restores and verifies the old files | `make stacks-check` (all hosts) |
 | `make stack-recover HOST=h STACK=s` | `/var/tmp/compose-<s>.deploy/` on the host | restores the files a failed deploy could not verifiably roll back, verifies them and the stack, drops the lock | `make stacks-check` |
 | `bash scripts/deploy-caddy.sh [--apply] [--node N]` | `config/caddy/`, `docker-caddy.env`, `inventory/hosts.yml` (pair addresses, keepalived router_id/priority) | without `--apply`: nothing. With it: holds the pair lock (75 when busy), files on the backup node then the master, reloads only what changed | the same command without `--apply` |
 | `bash scripts/deploy-backup-runner.sh [--rev R]` | `scripts/`, `inventory/hosts.yml`, `inventory/backup.yml` at a commit (`git archive`) | `/opt/homelab/releases/<sha>`, `/opt/homelab/current` and root's cron entries (backup, monthly restore drill) on the runner LXC (`backup.runner`); refuses (exit 75) while a backup runs | `check-backup-runner-drift.sh` |
 | `make ansible-proxmox-update` / `-nodes-update` | inventory | apt upgrades on guests / rolling node upgrade **with reboots** | the `-check` targets |
 | `make ansible-proxmox-vzdump` | inventory | `/etc/vzdump.conf` on the nodes | `-vzdump-check` |
+| `make ansible-rsyslog` | inventory, NAS path prepared by hand | rsyslog config and rotation on CT 115; **restarts rsyslog** (UDP sent meanwhile is lost) | `-check` |
+| `make ansible-rsyslog-forwarder` | inventory | burndev's rsyslog forward config (old `60-forward.conf`, `65-forward-loki.conf` renamed to `*.replaced`); restarts rsyslog | `-check` (asks for sudo) |
 | `restore-app-data.sh restore ... [--apply]` | NAS recovery points | without `--apply`: nothing. With it: a `.restored-<ts>` copy beside the original, ownership applied and checked; never the live path or inside it | `restore-app-data.sh verify` |
 | `restore-app-data.sh drill [POINT] [--target T]` | NAS recovery points | scratch space under `/var/tmp/homelab-restore-drill` (removed after), `backups/homelab/restore-drill.json`; no service host | `homelab_restore_test_*` |
 | `bash scripts/sync-synology.sh` | the repo, **including `secrets/` and `.git`** | mirrors to the NAS with `--delete` | — |

@@ -3,8 +3,7 @@
 #   config view --raw --minify --context C -o json  from $SANDBOX/kubeconfig/C.json
 #   --context C get namespace kube-system ...        from $SANDBOX/kubeconfig/C.uid
 #   --context C diff ...            exit with C.diff-rc if it exists
-#   --context C get secret ...      C.secret-err: print it, exit 1; with -o
-#                                   jsonpath print a dummy value
+#   --context C get secret ...      C.secret-err: print it, exit 1; otherwise return key names
 #   --context C create|replace|patch|delete lease ..., get lease|pods|<workloads>
 #                                   tests/fixtures/fake-kube.py (scripts/k3s_maintenance.py)
 #   --context C <anything else>                      logged, exit 0 if C.ok exists
@@ -35,7 +34,11 @@ if [ "$1" = "--context" ]; then
   fi
   if [ "$1 $2" = "get secret" ]; then
     [ -f "$KC/$ctx.secret-err" ] && { cat "$KC/$ctx.secret-err" >&2; exit 1; }
-    echo "$*" | grep -q jsonpath && printf 'eA=='
+    if [ -f "$KC/$ctx.keys" ]; then
+      cat "$KC/$ctx.keys"
+    else
+      printf '%s\n' AUTH_OIDC_CLIENT_SECRET SECRET_ENCRYPTION_KEY HBOX_AUTH_API_KEY_PEPPER SECRET_KEY_BASE PASSWORD SUDO_PASSWORD
+    fi
   fi
   [ -f "$KC/$ctx.ok" ] && exit 0
 fi

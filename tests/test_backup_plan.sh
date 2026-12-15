@@ -138,25 +138,29 @@ test_unknown_kind_is_a_usage_error() {
 }
 
 test_the_runner_refuses_a_plan_line_with_a_missing_or_empty_field() {
-  # the runner's own reader, fed a planner that prints the lines in $PLAN_OUT
-  log() { echo "$*"; }
-  eval "$(sed -n '/^plan() {/,/^}/p' "$REPO_DIR/scripts/backup-app-data.sh")"
   export PLAN_OUT="$SANDBOX/lines"
   printf '#!/bin/sh\ncat "$PLAN_OUT"\n' > "$SANDBOX/bin/python3"
   chmod +x "$SANDBOX/bin/python3"
-  printf 'a\tb c\t-\nd\te\tf\n' > "$PLAN_OUT"
-  plan ROWS guests 3
-  assert_eq "${#ROWS[@]}" 2
-  assert_eq "${ROWS[0]}" $'a\tb c\t-'
-  : > "$PLAN_OUT"; plan ROWS guests 3
-  assert_eq "${#ROWS[@]}" 0
-  local bad got
-  for bad in $'a\tb' $'a\t\tc' $'a\tb\tc\td' $'a\tb\t'; do
-    printf 'x\ty\tz\n%s\n' "$bad" > "$PLAN_OUT"
-    RC=0; got="$(plan ROWS guests 3)" || RC=$?
+  local bad
+  for bad in $'k3s\ta' $'k3s\t\tc' $'k3s\ta\tb\tc' $'k3s\ta\t' $'guests\tx\tip\tdocker\t-\t\t/path'; do
+    printf 'k3s\tvalid\t192.0.2.1\n%s\n' "$bad" > "$PLAN_OUT"
+    run_backup --dry-run
     assert_eq "$RC" 1 "accepted: $bad"
-    [[ "$got" == *"malformed line in the backup plan (guests)"* ]] || fail "$bad: $got"
+    assert_file_contains "$SANDBOX/out.log" "malformed line in the backup plan"
   done
+  : > "$PLAN_OUT"
+  run_backup --dry-run
+  assert_eq "$RC" 1 "accepted an empty plan"
+}
+
+test_run_plan_matches_all_copy_jobs() {
+  local kind
+  for kind in guests standalone postgres k3s; do
+    python3 "$PLAN" "$kind" | awk -v k="$kind" '{print k "\t" $0}'
+  done > "$SANDBOX/jobs"
+  plan run
+  assert_eq "$RC" 0
+  diff "$SANDBOX/jobs" "$SANDBOX/out"
 }
 
 # ── destination checks (no two sources may share a backup path) ──

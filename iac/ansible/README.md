@@ -20,7 +20,7 @@ Host configuration, health, and Proxmox update playbooks. Run from this director
 - `playbooks/ping.yml`: reachability check for all hosts.
 - `playbooks/health.yml`: read-only Linux health report covering hostname, OS,
   uptime, memory, root disk, pending reboot, upgradable packages (from cached
-  apt lists) and failed systemd units. Fails a host above 85% root disk.
+  apt lists), failed systemd units and unhealthy Docker containers. Fails at 85% root disk.
 - `playbooks/update-proxmox.yml` and `roles/proxmox_guest_update/`: rolling apt
   and running Docker Compose updates for Proxmox guests. A preflight play first
   refuses to continue unless every selected guest has a vzdump backup newer than
