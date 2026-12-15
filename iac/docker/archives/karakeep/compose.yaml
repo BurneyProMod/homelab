@@ -45,6 +45,14 @@ services:
       MEILI_NO_ANALYTICS: "true"
     volumes:
       - meilisearch:/meili_data
+  # Why this exists: it adds reasoning_effort "none" to Karakeep's chat
+  # requests. Karakeep can do that itself (OPENAI_REASONING_EFFORT=none and
+  # OPENAI_IMAGE_REASONING_EFFORT=none, OpenAI client only), but that has not
+  # been verified on the deployed version. To remove it: set both in the
+  # stack's .env, point OPENAI_BASE_URL at http://192.168.1.50:11434/v1, tag a
+  # text and an image bookmark, confirm the answers parse and Ollama shows no
+  # reasoning, then delete this service, proxy.py and Dockerfile.proxy (its
+  # request log goes with it).
   ollama-proxy:
     healthcheck:
       test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 11435), 3)"]

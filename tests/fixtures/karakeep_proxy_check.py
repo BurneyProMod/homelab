@@ -78,13 +78,20 @@ elif scenario == "many":
 res["upstream_saw_effort"] = [d.get("reasoning_effort") for d in seen if isinstance(d, dict)]
 res["alive"] = proc.poll() is None
 # The proxy logs after it has answered: give the line time to land before
-# stopping it (under parallel test load it can lag the response).
-if env.get("PROXY_LOG_PROMPTS", "stats") != "off" and scenario != "many":
-    for _ in range(60):
-        if any(f.startswith("p.jsonl") and os.path.getsize(os.path.join(work, f))
-               for f in os.listdir(work)):
+# stopping it (under parallel test load it can lag the response). With 30
+# concurrent requests, wait until the files have stopped changing.
+def log_sizes():
+    return {f: os.path.getsize(os.path.join(work, f)) for f in os.listdir(work) if f.startswith("p.jsonl")}
+
+
+if env.get("PROXY_LOG_PROMPTS", "stats") != "off":
+    last = None
+    for _ in range(100):
+        now = log_sizes()
+        if any(now.values()) and (scenario != "many" or now == last):
             break
-        time.sleep(0.05)
+        last = now
+        time.sleep(0.2 if scenario == "many" else 0.05)
 proc.terminate(); proc.wait(5)
 logs = sorted(f for f in os.listdir(work) if f.startswith("p.jsonl"))
 res["logs"] = logs
