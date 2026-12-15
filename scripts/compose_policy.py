@@ -166,6 +166,17 @@ def _env_keys(text: str) -> dict[str, str]:
     return out
 
 
+def _yaml_secrets(text: str) -> dict[str, str] | None:
+    """The mapping the deploy accepts (compose_stack: string names and values),
+    or None."""
+    try:
+        doc = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+    ok = isinstance(doc, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in doc.items())
+    return doc if ok else None
+
+
 def env_example_violations(stack_dir: Path) -> list[str]:
     """A stack documents every secret variable it needs, without values.
 
@@ -194,10 +205,10 @@ def env_example_violations(stack_dir: Path) -> list[str]:
                 out.append(f"{name} missing (needs {', '.join(sorted(keys)) or 'the env_file .env names'})")
             continue
         text = f.read_text()
-        if name.endswith(".yml.example"):
-            have = {str(k): "" if v is None else str(v) for k, v in (yaml.safe_load(text) or {}).items()}
-        else:
-            have = _env_keys(text)
+        have = _yaml_secrets(text) if name.endswith(".yml.example") else _env_keys(text)
+        if have is None:
+            out.append(f'{name} must be a YAML mapping of names to quoted strings (NAME: "")')
+            continue
         missing = sorted(keys - set(have))
         if missing:
             out.append(f"{name} lacks {', '.join(missing)}")
