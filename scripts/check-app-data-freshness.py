@@ -23,7 +23,6 @@ import argparse
 import datetime as dt
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -32,6 +31,7 @@ from pathlib import Path
 import yaml
 
 from backup_plan import load
+from backup_snapshot import points
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,61 +51,72 @@ def point_time(name):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--vmid", type=int, action="append", required=True)
+    scope = p.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--vmid", type=int, action="append")
+    scope.add_argument("--all", action="store_true", help="check all planned targets, including standalone hosts")
     p.add_argument("--max-age-hours", type=float, default=28.0)
     p.add_argument("--verify", action="store_true", help="also verify the newest recovery point")
     args = p.parse_args()
 
     inventory_dir = Path(os.environ.get("HOMELAB_INVENTORY_DIR") or ROOT / "inventory")
     try:
-        by_vmid = load(inventory_dir)["by_vmid"]
+        plan = load(inventory_dir)
+        by_vmid = plan["by_vmid"]
         cfg = yaml.safe_load((inventory_dir / "backup.yml").read_text())
         nas = nas_root(cfg)
         status = json.loads((nas / "backups/homelab/backup-status.json").read_text())
         snaps = nas / "backups/homelab/snapshots"
-        names = sorted(n for n in os.listdir(snaps)
-                       if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{6}(-\d+)?", n))
-        if not names:
+        history = points(snaps)
+        if not history:
             raise RuntimeError(f"no recovery points in {snaps}")
-        point = names[-1]
+        point = history[-1].name
+        point_age = time.time() - point_time(point)
         meta = json.loads((snaps / point / "SNAPSHOT.json").read_text())["targets"]
     except Exception as exc:  # noqa: BLE001 - any read failure blocks the update
         print(f"app-data freshness: cannot read backup state: {exc}", file=sys.stderr)
         return 2
 
-    unknown = [v for v in args.vmid if v not in by_vmid]
+    unknown = [v for v in (args.vmid or []) if v not in by_vmid]
     if unknown:
         print(f"app-data freshness: VMIDs not in the inventory: {unknown}", file=sys.stderr)
         return 2
 
     now, limit = time.time(), args.max_age_hours * 3600
-    point_age = now - point_time(point)
     per_target = status.get("targets") or {}
     bad = 0
     print(f"newest recovery point: {point} ({point_age / 3600:.1f}h old)")
     if point_age > limit:
         print(f"STALE     recovery point {point} is older than {args.max_age_hours:g}h")
         bad += 1
-    for vmid in sorted(args.vmid):
-        name, targets = by_vmid[vmid]
-        if not targets:
-            print(f"OK        {vmid:>5} {name:<14} no app-data targets (vzdump only)")
-            continue
-        for t in targets:
-            s = per_target.get(t)
-            copy = meta.get(t, {}).get("copy", "absent")
-            if s is None:
-                state, why = "MISSING", "not in backup-status.json"
-            elif s.get("result") != "ok":
-                state, why = "FAILED", s.get("errors") or "last run failed"
-            elif not s.get("last_success") or now - s["last_success"] > limit:
-                state, why = "STALE", "last success too old"
-            elif copy != "fresh":
-                state, why = "NOT-IN-POINT", f"copy in {point} is {copy}"
-            else:
-                state, why = "OK", ""
-            bad += state != "OK"
-            print(f"{state:<9} {vmid:>5} {name:<14} {t}" + (f"  ({why})" if why else ""))
+    if args.all:
+        selected = {name: "" for name, in plan["targets"]}
+        if not status.get("success"):
+            print("FAILED    latest run failed. See /var/log/backup-app-data.log on the runner")
+            bad += 1
+    else:
+        selected = {}
+        for vmid in sorted(args.vmid):
+            name, targets = by_vmid[vmid]
+            prefix = f"{vmid:>5} {name:<14} "
+            if not targets:
+                print(f"OK        {prefix}no app-data targets (vzdump only)")
+            selected.update(dict.fromkeys(targets, prefix))
+
+    for t, prefix in selected.items():
+        s = per_target.get(t)
+        copy = meta.get(t, {}).get("copy", "absent")
+        if s is None:
+            state, why = "MISSING", "not in backup-status.json"
+        elif s.get("result") != "ok":
+            state, why = "FAILED", s.get("errors") or "last run failed"
+        elif not s.get("last_success") or now - s["last_success"] > limit:
+            state, why = "STALE", "last success too old"
+        elif copy != "fresh":
+            state, why = "NOT-IN-POINT", f"copy in {point} is {copy}"
+        else:
+            state, why = "OK", ""
+        bad += state != "OK"
+        print(f"{state:<9} {prefix}{t}" + (f"  ({why})" if why else ""))
 
     if args.verify and not bad:
         env = dict(os.environ, NAS_ROOT=str(nas))

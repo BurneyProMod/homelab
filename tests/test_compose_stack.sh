@@ -237,9 +237,12 @@ test_unverified_rollback_keeps_the_lock_until_recovery() {
   assert_eq "$RC" 2 "deploy over an unrecovered stack"
   assert_file_contains "$SANDBOX/play.log" "compose-app.deploy exists"
   assert_file_contains "$(LIVE)/compose.yaml" "nginx:1"
+  # Recovery needs only the live path and the lock, even if the next release is broken.
+  echo 'GREETING: [invalid' > "$SANDBOX/secrets/docker-app.tmpl.yml"
   play -e compose_stack_recover=true
   assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
   no_lock_left
+  echo 'GREETING: "hello world"' > "$SANDBOX/secrets/docker-app.tmpl.yml"
   play
   assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
   assert_file_contains "$(LIVE)/compose.yaml" "nginx:2"
@@ -370,4 +373,16 @@ test_check_mode_reports_no_changes_for_staging() {
   play --check
   assert_eq "$RC" 0
   assert_file_contains "$SANDBOX/play.log" "changed=0"
+}
+
+test_custom_compose_name_and_no_templates() {
+  stack_setup; mkdir -p "$SANDBOX/tmp"
+  echo "$(LIVE)/docker-compose.yml" > "$(REPO)/live-path"
+  rm "$(REPO)/conf/nested/app.ini.j2"
+  play --diff
+  assert_eq "$RC" 0 "$(tail -30 "$SANDBOX/play.log")"
+  assert_file_contains "$(LIVE)/docker-compose.yml" "nginx:1"
+  [ ! -e "$(LIVE)/compose.yaml" ] || fail "extra compose file"
+  assert_file_lacks "$SANDBOX/play.log" "sekrit-vpn-key"
+  assert_file_lacks "$SANDBOX/play.log" "wg-private-key"
 }

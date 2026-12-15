@@ -35,40 +35,19 @@ if [ "$rc" -ne 0 ]; then
   exit 1
 fi
 
-APPLY_MANIFESTS=(
-  iac/kubernetes/namespaces/tools.yaml
-  iac/kubernetes/storage/manyfold-data-pv.yaml
-)
-VERIFY_MANIFESTS=(
-  iac/kubernetes/namespaces/tools.yaml
-  iac/kubernetes/storage/manyfold-data-pv.yaml
-  iac/kubernetes/apps/default.yaml
-  iac/kubernetes/apps/tools.yaml
-)
+APPLY_MANIFESTS=("${K3S_BASE[@]}")
 if [ -f iac/kubernetes/secrets.yaml ]; then
   APPLY_MANIFESTS+=(iac/kubernetes/secrets.yaml)
 fi
-APPLY_MANIFESTS+=(
-  iac/kubernetes/apps/default.yaml
-  iac/kubernetes/apps/tools.yaml
-)
 
-for f in "${APPLY_MANIFESTS[@]}"; do
+for f in "${APPLY_MANIFESTS[@]}" "${K3S_APPS[@]}"; do
   echo "== apply $f =="
   kc apply -f "$f"
 done
 
 echo "== verify =="
-DRIFT=0
-for f in "${VERIFY_MANIFESTS[@]}"; do
-  if ! diff_out="$(kc diff -f "$f" 2>&1)"; then
-    echo "DRIFT after apply: $f"
-    printf '%s\n' "$diff_out"
-    DRIFT=1
-  else
-    echo "OK: $f"
-  fi
-done
+result=0
+diff_manifests || result=$?
 
 # Health: every Deployment/StatefulSet in the app manifests must finish its
 # rollout (new pods ready). Kubernetes keeps the old ReplicaSet serving while
@@ -81,9 +60,9 @@ while read -r ns kind name; do
     echo "OK: $ns $kind/$name"
   else
     echo "NOT READY: $ns $kind/$name (kubectl --context $K3S_CONTEXT -n $ns rollout status $kind/$name)"
-    DRIFT=1
+    if (( result == 0 )); then result=1; fi
   fi
-done < <(python3 - iac/kubernetes/apps/default.yaml iac/kubernetes/apps/tools.yaml <<'PY'
+done < <(python3 - "${K3S_APPS[@]}" <<'PY'
 import sys, yaml
 for path in sys.argv[1:]:
     for doc in yaml.safe_load_all(open(path)):
@@ -93,6 +72,4 @@ for path in sys.argv[1:]:
 PY
 )
 
-if [ "$DRIFT" -ne 0 ]; then
-  exit 1
-fi
+exit "$result"

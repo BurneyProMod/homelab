@@ -14,6 +14,8 @@ not check; see [docs/operator-reference.md](../docs/operator-reference.md).
 | `list-shell-scripts.sh` | Every shell script in the repo, for `make lint` |
 | `health_policy.py` | Which failed systemd units `make audit` reports |
 | `backup-app-data.sh` | Nightly app-data backup (runs on LXC 115 from `/opt/homelab/current`) |
+| `backup_snapshot.py` | Publish the staged recovery point, keep seven daily and four weekly copies, write `backup-status.json` |
+| `check-app-data-freshness.py` | `make app-backup-check` reads the latest status and snapshot on the NAS |
 | `deploy-backup-runner.sh`, `check-backup-runner-drift.sh` | Ship / check the runner on LXC 115 |
 | `k3s_maintenance.py` | Quiesce/restore k3s workloads for a backup; the cluster maintenance lease (used by `backup-app-data.sh`, `deploy-k8s.sh`) |
 | `deploy-burndev-jobs.sh`, `lib/release.sh` | Install burndev's root jobs (and the runner's code) as root-owned releases |
