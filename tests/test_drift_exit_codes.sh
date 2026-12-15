@@ -10,6 +10,8 @@ caddy_tree() { # lxc_id: a node whose files equal what the checker expects
   cp "$SANDBOX/caddy.env" "$r/etc/caddy/caddy.env"
   cp "$src/check_caddy.sh" "$src/crossroutes.sh" "$r/usr/local/sbin/"
   cp "$src/crossroute.service" "$r/etc/systemd/system/"
+  mkdir -p "$r/etc/systemd/system/caddy.service.d"
+  cp "$src/envfile.conf" "$r/etc/systemd/system/caddy.service.d/"
   # keepalived.conf: run the checker's own generator for this node
   CADDY_SRC="$src" bash -c "source '$REPO_DIR/scripts/lib/caddy-pair.sh'; load_caddy_pair; generate_keepalived $1" \
     > "$r/etc/keepalived/keepalived.conf"
@@ -22,7 +24,7 @@ setup_caddy() { echo "X=1" > "$SANDBOX/caddy.env"; caddy_tree 101; caddy_tree 10
 test_caddy_clean_is_0() {
   setup_caddy; caddy_drift
   assert_eq "$RC" 0 "$(cat "$SANDBOX/d.log")"
-  assert_eq "$(grep -c '^OK' "$SANDBOX/d.log")" 12
+  assert_eq "$(grep -c '^OK' "$SANDBOX/d.log")" 14
 }
 
 test_caddy_changed_or_missing_file_is_1() {
@@ -41,7 +43,7 @@ test_caddy_unreachable_node_is_2_not_drift() {
   assert_eq "$RC" 2
   assert_file_contains "$SANDBOX/d.log" "ERROR: cannot check Caddyfile on LXC 101 (exit 255)"
   assert_file_lacks "$SANDBOX/d.log" "DRIFT:"
-  assert_eq "$(grep -c '^OK' "$SANDBOX/d.log")" 6   # LXC 103 still checked
+  assert_eq "$(grep -c '^OK' "$SANDBOX/d.log")" 7   # LXC 103 still checked
 }
 
 test_caddy_secret_diff_is_not_printed() {
