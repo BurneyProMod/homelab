@@ -59,6 +59,8 @@ services:
     environment:
       OLLAMA_TARGET: http://192.168.1.50:11434
       PROXY_PORT: "11435"
+      # stats = model/sizes only; "full" also logs prompt text (saved pages).
+      PROXY_LOG_PROMPTS: stats
     volumes:
       - ./proxy-logs:/var/log
 

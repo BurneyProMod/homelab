@@ -31,3 +31,10 @@ healthcheck_exempt:
 
 # <namespace>/<workload>/<container>: reason
 probe_exempt: {}
+
+# Host paths that are separate mounts (mergerfs pool on burndev). A bind from
+# under one must be long syntax with `bind.create_host_path: false`, so the
+# container fails to start instead of writing to the empty mountpoint on the
+# root disk when the mount is missing.
+guarded_mounts:
+  - /data/pool

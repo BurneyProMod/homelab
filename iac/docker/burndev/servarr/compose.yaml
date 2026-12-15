@@ -35,7 +35,11 @@ services:
       - /opt/docker/servarr/sonarr/config:/config
       # One mount for media + torrents so hardlinks/atomic moves work.
       # Same /data layout as the LXCs (root folders: /data/media/{tv,anime}).
-      - /data/pool/burntv:/data
+      - type: bind
+        source: /data/pool/burntv
+        target: /data
+        bind:
+          create_host_path: false  # fail, not write to the root SSD, if the pool is missing
     ports:
       - "8989:8989"
     restart: unless-stopped
@@ -52,7 +56,11 @@ services:
     environment: *arr-env
     volumes:
       - /opt/docker/servarr/radarr/config:/config
-      - /data/pool/burntv:/data
+      - type: bind
+        source: /data/pool/burntv
+        target: /data
+        bind:
+          create_host_path: false  # fail, not write to the root SSD, if the pool is missing
     ports:
       - "7878:7878"
     restart: unless-stopped
@@ -69,7 +77,11 @@ services:
     environment: *arr-env
     volumes:
       - /opt/docker/servarr/lidarr/config:/config
-      - /data/pool/burntv:/data
+      - type: bind
+        source: /data/pool/burntv
+        target: /data
+        bind:
+          create_host_path: false  # fail, not write to the root SSD, if the pool is missing
     ports:
       - "8686:8686"
     restart: unless-stopped
@@ -155,6 +167,10 @@ services:
       - /opt/docker/servarr/qbittorrent/config:/config
       # qBittorrent saves to /downloads; the arrs map it back to
       # /data/torrents via their Remote Path Mapping.
-      - /data/pool/burntv/torrents:/downloads
+      - type: bind
+        source: /data/pool/burntv/torrents
+        target: /downloads
+        bind:
+          create_host_path: false  # fail, not write to the root SSD, if the pool is missing
     network_mode: service:gluetun
     restart: unless-stopped
