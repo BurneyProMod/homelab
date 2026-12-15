@@ -1,9 +1,32 @@
 #!/usr/bin/env bash
-# Fake rsync: records its arguments; never copies anything.
+# Fake rsync. Remote pulls (an argument like host:/path) are recorded and
+# simulated: the destination gets data.txt holding $SANDBOX/remote-content
+# (default "v1") with an mtime derived from the content, so unchanged content
+# looks unchanged to --link-dest. Purely local copies (recovery points) run the real rsync.
 echo "rsync $*" >> "$FAKE_LOG"
+remote=false
+for a in "$@"; do
+  case "$a" in -*) ;; *:*) remote=true ;; esac
+done
+if ! $remote; then
+  exec /usr/bin/rsync "$@"
+fi
 # Simulate the runner being killed mid-copy (tests the EXIT trap).
-if [ -e "$SANDBOX/kill-on-k3s-rsync" ] && [[ "$*" == *rancher/k3s/storage* ]]; then
+if [ -e "$SANDBOX/kill-on-rsync" ] && [[ "$*" == *"$(cat "$SANDBOX/kill-on-rsync")"* ]]; then
   kill -TERM "$PPID"
   sleep 1
 fi
-exit "$(cat "$SANDBOX/rsync-rc" 2>/dev/null || echo 0)"
+rc="$(cat "$SANDBOX/rsync-rc" 2>/dev/null || echo 0)"
+# Fail (after a partial write) only for sources matching $SANDBOX/rsync-fail.
+if [ -e "$SANDBOX/rsync-fail" ] && [[ "$*" == *"$(cat "$SANDBOX/rsync-fail")"* ]]; then
+  rc=23
+fi
+dest="${!#}"
+if [ -d "$dest" ]; then
+  cat "$SANDBOX/remote-content" 2>/dev/null > "$dest/data.txt" || echo v1 > "$dest/data.txt"
+  [ -s "$dest/data.txt" ] || echo v1 > "$dest/data.txt"
+  # Same content -> same mtime (like an untouched source file); new content
+  # -> new mtime, as a real write would give.
+  touch -d "@$((1000000000 + $(cksum < "$dest/data.txt" | cut -d' ' -f1) % 100000000))" "$dest/data.txt"
+fi
+exit "$rc"

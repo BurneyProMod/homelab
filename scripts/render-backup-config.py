@@ -10,6 +10,7 @@ Usage:
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -29,6 +30,44 @@ def q(v) -> str:
 
 def row(d: dict) -> str:
     return "{ " + ", ".join(f"{k}: {q(v)}" for k, v in d.items()) + " }"
+
+
+LABEL_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def slug(src: str) -> str:
+    """Destination dir name for a source, exactly as backup-app-data.sh builds it."""
+    if src.startswith("sqlite:"):
+        return "sqlite_" + src[len("sqlite:"):].lstrip("/").replace("/", "_")
+    return src.lstrip("/").replace("/", "_")
+
+
+def check_destinations(rows: list[dict]) -> list[str]:
+    """Problems that would make two sources share a backup path.
+
+    rows: {"blabel", "btype", "sources"} as rendered. Validation only: an
+    existing destination is never renamed or migrated.
+    """
+    problems, owner = [], {}
+    for r in rows:
+        label = r["blabel"]
+        if not label:
+            continue
+        if not LABEL_RE.fullmatch(label):
+            problems.append(f"backup label {label!r}: use lowercase letters, digits and '-'")
+        if r["btype"] not in ("docker", "native"):
+            problems.append(f"backup label {label}: type must be docker or native")
+        for src in r["sources"].split():
+            path = src[len("sqlite:"):] if src.startswith("sqlite:") else src
+            if not path.startswith("/") or "/../" in path + "/" or "/./" in path + "/":
+                problems.append(f"{label}: source {src!r} must be an absolute, normalised path")
+            dest = f"{r['btype']}/{label}/{slug(src)}"
+            if dest in owner and owner[dest] != src:
+                problems.append(f"{label}: {owner[dest]!r} and {src!r} both map to {dest}")
+            owner.setdefault(dest, src)
+            if slug(src) == "volumes" and r["btype"] == "docker":
+                problems.append(f"{label}: source {src!r} collides with the volumes/ directory")
+    return problems
 
 
 def render() -> str:
@@ -69,10 +108,38 @@ def render() -> str:
         })
 
     pg = []
-    for label in cfg["pg_targets"]:
+    for t in cfg["pg_targets"]:
+        label = t["label"]
         if label not in labels:
             sys.exit(f"pg_target {label} matches no backup label in inventory/hosts.yml")
-        pg.append({"blabel": label, "ip": labels[label]})
+        scope = t.get("scope")
+        if scope not in ("cluster", "database"):
+            sys.exit(f"pg_target {label}: scope must be cluster or database")
+        if scope == "database" and not t.get("database"):
+            sys.exit(f"pg_target {label}: scope database needs a database name")
+        for k in ("container", "user"):
+            if not t.get(k):
+                sys.exit(f"pg_target {label}: {k} is required")
+        pg.append({"blabel": label, "ip": labels[label], "container": t["container"],
+                   "user": t["user"], "scope": scope, "database": t.get("database", "")})
+
+    problems = check_destinations(guests + standalone)
+    if problems:
+        sys.exit("backup destination problems:\n  " + "\n  ".join(problems))
+
+    # Every target the runner must process, in the runner's own naming.
+    # backup-app-data.sh refuses to run if what it parses differs from this.
+    seen: set[str] = set()
+    for b in [g["blabel"] for g in guests if g["blabel"]] + [s["blabel"] for s in standalone]:
+        if b in seen:
+            sys.exit(f"duplicate backup label {b}: destination paths would collide")
+        seen.add(b)
+    expected = (
+        [f"guest:{g['blabel']}" for g in guests if g["blabel"] and g["enabled"] == "true"]
+        + [f"standalone:{s['blabel']}" for s in standalone if s["sources"]]
+        + [f"postgres:{p['blabel']}" for p in pg]
+        + [f"k3s:{g['name']}" for g in guests if g["role"] == "k3s" and g["enabled"] == "true"]
+    )
 
     nodes = [{"name": n, "ip": phys[n]["ip"], "ssh_user": "npburney"}
              for n in hosts["proxmox_cluster"]["nodes"]]
@@ -102,6 +169,10 @@ def render() -> str:
         yaml.safe_dump({"k3s": k3s}, sort_keys=False, default_flow_style=None).rstrip(),
         "",
         yaml.safe_dump({"backup": cfg["backup"]}, sort_keys=False, default_flow_style=False).rstrip(),
+        "",
+        "# Targets backup-app-data.sh must discover (it aborts on any difference).",
+        "backup_targets:",
+        *[f"  - {q(t)}" for t in expected],
         "",
     ]
     return "\n".join(out)

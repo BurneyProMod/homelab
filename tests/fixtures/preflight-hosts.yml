@@ -1,0 +1,9 @@
+# Inventory matching tests/fixtures/hosts.yaml (the backup fixture). TEST-NET only.
+guests:
+  lxc:
+    - {id: 900, name: app1, node: pve-test, ip: 192.0.2.10, backup: {label: app1, type: native, sources: [/srv/app1]}}
+    - {id: 901, name: app2, node: pve-test, ip: 192.0.2.20, backup: {label: app2, type: docker, sources: [/srv/app2]}}
+    - {id: 902, name: dbhost, node: pve-test, ip: 192.0.2.30, backup: {label: dbhost, type: docker, sources: [/srv/db]}}
+    - {id: 950, name: plain, node: pve-test, ip: 192.0.2.50, backup: null}
+  vm:
+    - {id: 920, name: k3s-a, node: pve-test, ip: 192.0.2.70, role: k3s, backup: null}

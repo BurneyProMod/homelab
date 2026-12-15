@@ -101,6 +101,37 @@ ssh burndev systemctl status nfs-server
 ssh burndev df -h /data/pool
 ```
 
+### Restore app data from a recovery point
+
+App-data recovery points live under `backups/homelab/snapshots/<point>/` on
+the NAS (one per day, 7 daily + 4 weekly). Run these on LXC 115 (the runner)
+or on burndev with `NAS_ROOT=/mnt/syn`. Nothing is written until `--apply`.
+
+```bash
+bash scripts/restore-app-data.sh list
+bash scripts/restore-app-data.sh verify                 # newest point; read-only
+bash scripts/restore-app-data.sh restore latest guest:paperless /home/npburney/docker/paperless
+bash scripts/restore-app-data.sh restore latest guest:paperless /home/npburney/docker/paperless --apply
+```
+
+Files are restored **beside** the live path (`<path>.restored-<ts>`), with
+ownership from the `.owners` manifest applied as root. To put them in use:
+stop the stack (`docker compose stop`), move the live directory aside, move
+the restored one into place, start the stack, check the app, then delete
+the old copy. Postgres: `restore latest postgres:<label> --apply` copies the
+newest dump to `/root/restore-<label>-<ts>.sql` on the database host; load it
+with `psql` into a database the app is not using yet, check it, then switch.
+k3s PVC data is restored by hand from `k8s/<node>/`.
+
+### Before updating guests
+
+`make ansible-proxmox-update` refuses to start unless the selected guests
+have a fresh vzdump image (`scripts/check-backup-freshness.py`) **and** their
+app data is a fresh copy in a verified recovery point
+(`scripts/check-app-data-freshness.py --verify`). Run the controller with the
+NAS mounted. Overrides, for one run only: `-e proxmox_update_require_fresh_backup=false`,
+`-e proxmox_update_require_fresh_app_data=false`.
+
 ## Emergency contacts
 
 - Git authority and secrets: `burndev`
