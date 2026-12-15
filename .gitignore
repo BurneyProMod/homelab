@@ -75,3 +75,7 @@ docker/*/*.sqlite-journal
 
 # Ansible
 *.retry
+
+# Hardening review with open security findings: kept on burndev only, never
+# published (the GitHub repo is public).
+docs/hardening-plan-review-2026-12-12.md

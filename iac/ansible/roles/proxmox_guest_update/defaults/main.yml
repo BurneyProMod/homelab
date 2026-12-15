@@ -1,5 +1,9 @@
 ---
 proxmox_guest_update_apt: true
 proxmox_guest_update_compose: true
+# Pull newer images for running Compose projects. Off by default (2026-12-12):
+# many stacks use :latest, and there is not yet a verified application-data
+# backup preflight. Opt in per run with -e proxmox_guest_update_compose_pull=true.
+proxmox_guest_update_compose_pull: false
 proxmox_guest_update_docker_timeout: 30
 proxmox_guest_update_compose_wait_timeout: 180

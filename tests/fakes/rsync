@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fake rsync: records its arguments; never copies anything.
+echo "rsync $*" >> "$FAKE_LOG"
+# Simulate the runner being killed mid-copy (tests the EXIT trap).
+if [ -e "$SANDBOX/kill-on-k3s-rsync" ] && [[ "$*" == *rancher/k3s/storage* ]]; then
+  kill -TERM "$PPID"
+  sleep 1
+fi
+exit "$(cat "$SANDBOX/rsync-rc" 2>/dev/null || echo 0)"

@@ -1,8 +1,9 @@
-.PHONY: lint policy k8s-validate stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
+.PHONY: test lint policy k8s-validate stacks-check deploy-stacks render render-check audit ansible-deps ansible-proxmox-nodes-update-check ansible-proxmox-nodes-update backup-check ansible-proxmox-vzdump ansible-proxmox-vzdump-check validate inventory-lint ansible-proxmox-inventory-lint ansible-ping ansible-health ansible-proxmox-deps ansible-proxmox-ping ansible-proxmox-update-check ansible-proxmox-update help
 
 help:
 	@echo "Available targets:"
-	@echo "  make validate       - run all validation checks"
+	@echo "  make validate       - run all validation checks (includes make test)"
+	@echo "  make test           - offline regression tests (tests/, fake ssh/rsync/kubectl)"
 	@echo "  make inventory-lint - validate YAML syntax"
 	@echo "  make render         - regenerate config/hosts.yaml from inventory/"
 	@echo "  make stacks-check   - drift report for every Compose stack (no changes)"
@@ -14,14 +15,15 @@ help:
 	@echo "  make ansible-deps   - create iac/ansible/.venv and install pinned collections"
 	@echo "  make ansible-proxmox-ping         - check every running Proxmox guest"
 	@echo "  make ansible-proxmox-update-check - preview Proxmox guest updates"
-	@echo "  make ansible-proxmox-update      - apply Proxmox guest updates"
+	@echo "  make ansible-proxmox-update      - apply Proxmox guest updates (apt only; image"
+	@echo "      pulls are opt-in: -e proxmox_guest_update_compose_pull=true on the playbook)"
 	@echo "  make backup-check                - fail if any backed-up guest has no backup in 28h"
 	@echo "  make ansible-proxmox-nodes-update-check - preview the rolling Proxmox node update"
 	@echo "  make ansible-proxmox-nodes-update  - upgrade and reboot Proxmox nodes one at a time"
 	@echo "  make ansible-proxmox-vzdump-check - preview vzdump.conf changes on Proxmox nodes"
 	@echo "  make ansible-proxmox-vzdump      - apply vzdump.conf on Proxmox nodes"
 
-validate: inventory-lint ansible-proxmox-inventory-lint render-check lint policy k8s-validate
+validate: inventory-lint ansible-proxmox-inventory-lint render-check lint policy test k8s-validate
 	@echo "Validation complete."
 
 render:
@@ -35,12 +37,15 @@ audit:
 	python3 scripts/audit/compare.py > audit/latest-drift.md; echo "drift report: audit/latest-drift.md"
 
 V := iac/ansible/.venv/bin
-SHELL_SCRIPTS := $(wildcard scripts/*.sh scripts/audit/*.sh config/caddy/*.sh)
+SHELL_SCRIPTS := $(wildcard scripts/*.sh scripts/audit/*.sh config/caddy/*.sh tests/*.sh tests/fakes/*)
 
 lint:
 	$(V)/yamllint -s inventory iac config/hosts.yaml
 	$(V)/shellcheck -S warning -e SC2034 $(SHELL_SCRIPTS)
 	cd iac/ansible && .venv/bin/ansible-lint -q playbooks roles
+
+test:
+	bash tests/run.sh
 
 policy:
 	python3 scripts/check-policy.py
