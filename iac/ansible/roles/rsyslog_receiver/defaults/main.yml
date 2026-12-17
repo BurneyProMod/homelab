@@ -16,13 +16,13 @@ rsyslog_receiver_conf_dir: /etc/rsyslog.d
 rsyslog_receiver_main_conf: /etc/rsyslog.conf
 
 # Programs filed as services/<program>/<host>.log. Home Assistant add-ons (app_*)
-# and hassio_* are services too. Everything else is hosts/<host>/<program>.log.
+# and hassio_* are services too. Everything else is hosts/<host>/<program>.log, so all
+# of OPNsense's own daemons (configd.py, dnsmasq, unbound, ...) stay under hosts/opnsense/.
 rsyslog_receiver_services:
   [ollama, claude, docker, dockerd, containerd, prometheus-node-exporter, node_exporter,
    scrutiny-collector, mergerfs, smbd, corosync, pmxcfs, pvedaemon, pveproxy, pvescheduler,
    pvestatd, pve-firewall, pvefw-logger, pve-ha-crm, pve-ha-lrm, pve-guests,
    pve-notify-worker, spiceproxy, vzdump, qmeventd, lxcfs, postfix, proxmox-mail-forward,
-   unbound, dnsmasq, dnsmasq-dhcp, miniupnpd, ntopng, dpinger, wireguard, lighttpd,
-   mdns-repeater, configd.py, unifi-os, homeassistant, haos-supervisor]
+   unifi-os, homeassistant, haos-supervisor]
 # Firewall traffic, filed as other/<host>/<program>.log away from the failure search.
 rsyslog_receiver_noise: [filterlog]
