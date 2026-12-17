@@ -1,7 +1,9 @@
 ---
-# Forward this host's syslog to the central receiver (CT 115 files it on the NAS) and
-# to Loki (Alloy's syslog source on kwsdisplay). Addresses come from inventory/hosts.yml.
+# Forward this host's syslog to selected destinations. The central receiver (CT 115)
+# files logs on the NAS; burndev also retains its Loki destination through host_vars.
+# Addresses come from inventory/hosts.yml.
 rsyslog_forwarder_inventory_file: "{{ playbook_dir }}/../../../inventory/hosts.yml"
+rsyslog_forwarder_destinations: [nas]
 rsyslog_forwarder_receiver_name: operations
 rsyslog_forwarder_receiver_port: 514
 rsyslog_forwarder_loki_name: kwsdisplay

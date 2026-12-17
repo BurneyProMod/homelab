@@ -1,5 +1,9 @@
 services:
   actual_server:
+    logging:
+      driver: journald
+      options:
+        tag: container_actual_server
     image: docker.io/actualbudget/actual-server:latest
     env_file: .env
     ports:

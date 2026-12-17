@@ -1,5 +1,9 @@
 services:
   influxdb:
+    logging:
+      driver: journald
+      options:
+        tag: container_influxdb
     restart: unless-stopped
     image: influxdb:2.8
     ports:
@@ -13,6 +17,10 @@ services:
       retries: 20
 
   web:
+    logging:
+      driver: journald
+      options:
+        tag: container_web
     restart: unless-stopped
     image: ghcr.io/analogj/scrutiny:nightly-web
     ports:

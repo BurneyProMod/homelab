@@ -17,8 +17,10 @@
 K3S_CONTEXT=""
 
 # Apply prerequisites before secrets, then apps. Never diff secrets.
-K3S_BASE=(iac/kubernetes/namespaces/tools.yaml iac/kubernetes/storage/manyfold-data-pv.yaml)
-K3S_APPS=(iac/kubernetes/apps/default.yaml iac/kubernetes/apps/tools.yaml)
+K3S_BASE=(iac/kubernetes/namespaces/tools.yaml iac/kubernetes/namespaces/logging.yaml
+          iac/kubernetes/storage/manyfold-data-pv.yaml)
+K3S_APPS=(iac/kubernetes/apps/default.yaml iac/kubernetes/apps/tools.yaml
+          iac/kubernetes/apps/logging.yaml)
 
 diff_manifests() {
   local f output rc result=0

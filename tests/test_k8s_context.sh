@@ -146,9 +146,10 @@ test_deploy_waits_for_every_rollout() {
   RC=0
   HOMELAB_K3S_CONTEXT=homelab bash "$REPO_DIR/scripts/deploy-k8s.sh" > "$SANDBOX/s.log" 2>&1 || RC=$?
   assert_eq "$RC" 0 "$(tail -5 "$SANDBOX/s.log")"
-  want="$(cat "$REPO_DIR"/iac/kubernetes/apps/{default,tools}.yaml | grep -cE '^kind: (Deployment|StatefulSet)')"
+  want="$(cat "$REPO_DIR"/iac/kubernetes/apps/{default,tools,logging}.yaml | grep -cE '^kind: (Deployment|StatefulSet|DaemonSet)')"
   assert_eq "$(count_calls 'rollout status')" "$want"
   assert_file_contains "$FAKE_LOG" "kubectl --context homelab -n tools rollout status deployment/code-server"
+  assert_file_contains "$FAKE_LOG" "kubectl --context homelab -n logging rollout status daemonset/fluent-bit"
 }
 
 test_deploy_fails_when_a_rollout_does_not_finish() {

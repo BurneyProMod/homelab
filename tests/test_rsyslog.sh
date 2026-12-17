@@ -42,6 +42,7 @@ test_receiver_config_from_the_real_inventory_is_accepted_by_rsyslog() {
   assert_file_contains "$c" 'if $fromhost-ip == "192.168.1.50" then { set $!sender = "burndev"; }'
   assert_file_contains "$c" '"caddy-101"'
   assert_file_contains "$c" '"caddy-103"'
+  assert_file_contains "$c" '"identity-110"'
   assert_file_lacks "$c" '"caddy";'
   assert_eq "$(grep -c 'if \$fromhost-ip == "' "$c")" "$(grep -cE 'fromhost-ip == "[0-9]+(\.[0-9]+){3}"' "$c")" "non-IPv4 sender addresses"
   # one IP, one name
@@ -81,10 +82,12 @@ PY
   send 127.0.0.2 '<14>Dec 15 10:00:00 stranger sshd[1]: M-unknown'
   send 127.0.0.3 '<14>Dec 15 10:00:00 twin sshd[1]: M-twin'
   send 127.0.0.1 '<14>Dec 15 10:00:00 testhost app_a1b2c3d4_zigbee2mqtt[1]: M-addon'
+  send 127.0.0.1 '<14>Dec 15 10:00:00 testhost container_tasks-md[1]: M-container'
+  send 127.0.0.1 '<14>Dec 15 10:00:00 testhost container_actual_server[1]: M-container-underscore'
 
   local out="$SANDBOX/logs"
   for i in $(seq 150); do
-    [ "$(grep -rl 'M-' "$out" 2>/dev/null | wc -l)" -ge 8 ] && break
+    [ "$(grep -rl 'M-' "$out" 2>/dev/null | wc -l)" -ge 10 ] && break
     sleep 0.1
   done
   where() { assert_file_contains "$out/$1" "$2"; }
@@ -97,8 +100,10 @@ PY
   where other/unknown-127.0.0.2/sshd.log M-unknown
   where hosts/twin-201/sshd.log M-twin
   where services/zigbee2mqtt/testhost.log M-addon
+  where services/tasks-md/testhost.log M-container
+  where services/actual_server/testhost.log M-container-underscore
   [ -z "$(find "$SANDBOX" -name 'escape*' -not -path "$out/*")" ] || fail "a file escaped the logs tree"
-  assert_eq "$(find "$out" -type f | wc -l)" 8 "files written"
+  assert_eq "$(find "$out" -type f | wc -l)" 10 "files written"
 }
 
 test_forwarder_config_has_bounded_queues_and_is_accepted_by_rsyslog() {

@@ -1,5 +1,9 @@
 services:
   web:
+    logging:
+      driver: journald
+      options:
+        tag: container_web
     image: ghcr.io/karakeep-app/karakeep:${KARAKEEP_VERSION:-release}
     restart: unless-stopped
     volumes:
@@ -13,6 +17,10 @@ services:
       BROWSER_WEB_URL: http://chrome:9222
       DATA_DIR: /data
   chrome:
+    logging:
+      driver: journald
+      options:
+        tag: container_chrome
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9222/json/version"]
       interval: 30s
@@ -31,6 +39,10 @@ services:
       - --disable-blink-features=AutomationControlled
       - --window-size=1440,900
   meilisearch:
+    logging:
+      driver: journald
+      options:
+        tag: container_meilisearch
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:7700/health"]
       interval: 30s
@@ -54,6 +66,10 @@ services:
   # reasoning, then delete this service, proxy.py and Dockerfile.proxy (its
   # request log goes with it).
   ollama-proxy:
+    logging:
+      driver: journald
+      options:
+        tag: container_ollama-proxy
     healthcheck:
       test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 11435), 3)"]
       interval: 30s

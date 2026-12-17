@@ -22,6 +22,10 @@ x-arr-env: &arr-env
 
 services:
   sonarr:
+    logging:
+      driver: journald
+      options:
+        tag: container_sonarr
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8989/ping"]
       interval: 30s
@@ -45,6 +49,10 @@ services:
     restart: unless-stopped
 
   radarr:
+    logging:
+      driver: journald
+      options:
+        tag: container_radarr
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:7878/ping"]
       interval: 30s
@@ -66,6 +74,10 @@ services:
     restart: unless-stopped
 
   lidarr:
+    logging:
+      driver: journald
+      options:
+        tag: container_lidarr
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8686/ping"]
       interval: 30s
@@ -87,6 +99,10 @@ services:
     restart: unless-stopped
 
   prowlarr:
+    logging:
+      driver: journald
+      options:
+        tag: container_prowlarr
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9696/ping"]
       interval: 30s
@@ -103,6 +119,10 @@ services:
     restart: unless-stopped
 
   flaresolverr:
+    logging:
+      driver: journald
+      options:
+        tag: container_flaresolverr
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8191/health"]
       interval: 30s
@@ -121,6 +141,10 @@ services:
     restart: unless-stopped
 
   gluetun:
+    logging:
+      driver: journald
+      options:
+        tag: container_gluetun
     image: qmcgaw/gluetun:latest
     container_name: gluetun
     cap_add:
@@ -144,6 +168,10 @@ services:
     restart: unless-stopped
 
   qbittorrent:
+    logging:
+      driver: journald
+      options:
+        tag: container_qbittorrent
     # tun0 vanishes from this namespace if gluetun restarts; going unhealthy
     # makes autoheal restart qBittorrent back into gluetun's new namespace.
     healthcheck:

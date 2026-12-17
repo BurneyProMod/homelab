@@ -1,5 +1,9 @@
 services:
   openbao:
+    logging:
+      driver: journald
+      options:
+        tag: container_openbao
     # sealedcode/uninitcode=200: a sealed vault is not "unhealthy" (a restart
     # would not unseal it); only a dead server fails this check.
     healthcheck:

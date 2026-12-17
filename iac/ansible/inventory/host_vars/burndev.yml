@@ -1,2 +1,5 @@
 # The controller itself.
 ansible_connection: local
+
+# Preserve the pre-existing second destination; other forwarders default to NAS only.
+rsyslog_forwarder_destinations: [nas, loki]

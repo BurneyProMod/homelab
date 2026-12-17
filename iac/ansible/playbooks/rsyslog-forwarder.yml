@@ -1,14 +1,14 @@
 ---
-# Forward a host's syslog to the central receiver and to Loki (roles/rsyslog_forwarder).
+# Forward a host's syslog to the central receiver; burndev also retains its Loki target.
 # Replaces the hand-made /etc/rsyslog.d/60-forward.conf and 65-forward-loki.conf (kept as
 # *.replaced; to undo by hand: rename them back, remove 60-homelab-forward.conf, restart).
 #
 #   ansible-playbook playbooks/rsyslog-forwarder.yml --check --diff -K
 #   ansible-playbook playbooks/rsyslog-forwarder.yml --diff -K
 #
-# Starts with burndev only. To add a host, put it in rsyslog_forwarders in
-# inventory/groups.yml. The apply restarts rsyslog on the host.
-- name: Forward syslog to the receiver and Loki
+# Add hosts to rsyslog_forwarders in inventory/groups.yml one group at a time. The role
+# installs and enables rsyslog, and the apply restarts it after a config change.
+- name: Forward syslog to the central receiver
   hosts: rsyslog_forwarders
   gather_facts: false
   become: true

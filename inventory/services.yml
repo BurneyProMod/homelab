@@ -502,16 +502,16 @@ services:
     endpoint: 192.168.1.65:514 (udp, tcp)
     state: running
     state_detail: >
-      Live 2026-12-15: the old flat layout, logs/rsyslog/<sender hostname>/<program>.log
-      on the NAS, 18 GB, no rotation. Senders: burndev, pve-core/-exu/-gpu,
-      homeassistant, OPNsense, kws-rpi-1 and one unidentified (CEF). The hand-made
-      config is replaced by iac/ansible/roles/rsyslog_receiver (logs/{hosts,services,other}/,
-      30-day rotation); see iac/ansible/README.md "Central syslog". Update this entry when
-      that is deployed.
+      Live 2026-12-17: logs/{hosts,services,other}/ on the NAS with daily rotation
+      and 30 retained rotations. Senders are classified by source IP from inventory/hosts.yml;
+      guest directories use <name>-<vmid>. Container output uses container_<service> tags;
+      k3s pod logs are shipped by the Fluent Bit DaemonSet in iac/kubernetes/apps/logging.yaml.
+      The old flat logs/rsyslog/ tree is retained but not written, rotated, or migrated.
+      See iac/ansible/README.md "Central syslog".
     data_class: replaceable
     importance: low
     backup_status: logs on the NAS only; no off-site copy (see storage.yml)
-    verified: "2026-12-15"
+    verified: "2026-12-17"
 
   - name: backup monitoring
     host: burndev / kwsdisplay

@@ -1,7 +1,30 @@
 ---
-- name: Forward targets, from inventory/hosts.yml
+- name: Install rsyslog
+  ansible.builtin.apt:
+    name: rsyslog
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  register: rsyslog_forwarder_package
+
+- name: Enable rsyslog
+  ansible.builtin.service:
+    name: rsyslog
+    enabled: true
+    state: started
+  when: not (ansible_check_mode and rsyslog_forwarder_package.changed)
+
+- name: Queue spool directory
+  ansible.builtin.file:
+    path: "{{ rsyslog_forwarder_spool }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Define available forward targets from inventory/hosts.yml
   ansible.builtin.set_fact:
-    rsyslog_forwarder_targets:
+    rsyslog_forwarder_target_definitions:
       - name: nas
         label: "{{ rsyslog_forwarder_receiver_name }}: files the logs on the Synology"
         host: "{{ (known | selectattr('name', 'equalto', rsyslog_forwarder_receiver_name) | first).ip }}"
@@ -13,6 +36,18 @@
   vars:
     inv: "{{ lookup('ansible.builtin.file', rsyslog_forwarder_inventory_file) | from_yaml }}"
     known: "{{ inv.physical_hosts + inv.guests.lxc + inv.guests.vm }}"
+
+- name: Select forward targets
+  ansible.builtin.set_fact:
+    rsyslog_forwarder_targets: >-
+      {{ rsyslog_forwarder_target_definitions
+         | selectattr('name', 'in', rsyslog_forwarder_destinations) | list }}
+
+- name: Validate forward target selection
+  ansible.builtin.assert:
+    that:
+      - rsyslog_forwarder_destinations | length > 0
+      - rsyslog_forwarder_targets | length == (rsyslog_forwarder_destinations | unique | length)
 
 - name: Install the forwarder configuration
   block:

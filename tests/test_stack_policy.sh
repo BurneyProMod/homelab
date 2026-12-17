@@ -85,21 +85,36 @@ test_missing_docker_is_a_clear_error() {
 }
 
 test_autoheal_overrides_differ_from_shared_only_where_documented() {
-  # Two hosts override _shared/autoheal for one documented reason each
+  # Two hosts override _shared/autoheal only for documented reasons
   # (identity: watch only labelled containers, so OpenBao is never restarted;
-  # kwsdisplay: rootless Docker socket). Anything else must stay identical, so
-  # a fix to the shared file cannot silently miss a copy.
+  # kwsdisplay: rootless Docker socket and direct syslog). Anything else must
+  # stay identical, so a fix to the shared file cannot silently miss a copy.
   python3 - "$REPO_DIR/iac/docker" <<'PY' > "$SANDBOX/ah.log" 2>&1 || fail "$(cat "$SANDBOX/ah.log")"
 import sys, yaml
 from pathlib import Path
 root = Path(sys.argv[1])
 load = lambda h: yaml.safe_load((root / h / "autoheal/compose.yaml").read_text())
 shared = load("_shared")
+def undo_kwsdisplay(d):
+    proxy = d["services"]["socket-proxy"]
+    proxy["volumes"] = ["/var/run/docker.sock:/var/run/docker.sock:ro"
+                        if v.startswith("/run/user/1000/docker.sock:") else v
+                        for v in proxy["volumes"]]
+    for name, service in d["services"].items():
+        expected = {
+            "driver": "syslog",
+            "options": {
+                "syslog-address": "tcp://192.168.1.65:514",
+                "syslog-format": "rfc3164",
+                "tag": f"container_{name}",
+            },
+        }
+        assert service["logging"] == expected, f"kwsdisplay {name}: unexpected logging change"
+        service["logging"] = shared["services"][name]["logging"]
+
 allowed = {
     "identity": lambda d: d["services"]["autoheal"]["environment"].__setitem__("AUTOHEAL_CONTAINER_LABEL", "all"),
-    "kwsdisplay": lambda d: d["services"]["socket-proxy"].__setitem__(
-        "volumes", ["/var/run/docker.sock:/var/run/docker.sock:ro" if v.startswith("/run/user/1000/docker.sock:") else v
-                    for v in d["services"]["socket-proxy"]["volumes"]]),
+    "kwsdisplay": undo_kwsdisplay,
 }
 hosts = sorted(p.parent.parent.name for p in root.glob("*/autoheal/compose.yaml") if p.parent.parent.name != "_shared")
 assert hosts == sorted(allowed), f"autoheal overrides: {hosts}; document a new one here"
@@ -108,5 +123,22 @@ for host, undo in allowed.items():
     undo(doc)
     assert doc == shared, f"{host}/autoheal differs from _shared beyond its documented change"
 print("ok")
+PY
+}
+
+test_container_syslog_tags_fit_rfc3164() {
+  python3 - "$REPO_DIR/iac/docker" <<'PY' > "$SANDBOX/tags.log" 2>&1 || fail "$(cat "$SANDBOX/tags.log")"
+import sys, yaml
+from pathlib import Path
+count = 0
+for path in Path(sys.argv[1]).glob("*/*/compose.yaml"):
+    doc = yaml.safe_load(path.read_text())
+    for name, service in doc["services"].items():
+        tag = ((service.get("logging") or {}).get("options") or {}).get("tag", "")
+        if tag.startswith("container_"):
+            assert len(tag) <= 32, f"{path}: {name}: tag is {len(tag)} characters: {tag}"
+            count += 1
+assert count > 0, "no container tags found"
+print(f"ok: {count} tags")
 PY
 }

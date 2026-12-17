@@ -9,6 +9,10 @@
 #   make deploy-stacks HOST=burndev STACK=jellyfin   (lives at /opt/docker/jellyfin)
 services:
   jellyfin:
+    logging:
+      driver: journald
+      options:
+        tag: container_jellyfin
     image: jellyfin/jellyfin:10.11.11
     container_name: jellyfin
     restart: unless-stopped

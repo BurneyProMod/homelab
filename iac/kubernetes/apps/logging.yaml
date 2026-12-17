@@ -1,0 +1,190 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fluent-bit
+  namespace: logging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: fluent-bit
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: fluent-bit
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: fluent-bit
+subjects:
+  - kind: ServiceAccount
+    name: fluent-bit
+    namespace: logging
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluent-bit-config
+  namespace: logging
+data:
+  fluent-bit.yaml: |
+    service:
+      log_level: info
+      http_server: true
+      http_listen: 0.0.0.0
+      http_port: 2020
+      health_check: true
+      storage.path: /var/log/flb-storage/
+      storage.sync: normal
+      storage.checksum: false
+      storage.backlog.mem_limit: 16M
+    pipeline:
+      inputs:
+        - name: tail
+          tag: kube.*
+          path: /var/log/containers/*.log
+          multiline.parser: cri
+          read_from_head: false
+          db: /var/log/flb-storage/containers.db
+          mem_buf_limit: 32M
+          skip_long_lines: true
+          storage.type: filesystem
+      filters:
+        - name: kubernetes
+          match: kube.*
+          kube_tag_prefix: kube.var.log.containers.
+          merge_log: true
+          keep_log: true
+          k8s-logging.parser: false
+          k8s-logging.exclude: true
+          labels: true
+          annotations: false
+        - name: lua
+          match: kube.*
+          script: /fluent-bit/etc/homelab.lua
+          call: homelab_syslog
+      outputs:
+        - name: syslog
+          match: kube.*
+          host: 192.168.1.65
+          port: 514
+          mode: tcp
+          syslog_format: rfc5424
+          syslog_maxsize: 8192
+          syslog_hostname_key: homelab_host
+          syslog_appname_key: homelab_app
+          syslog_message_key: homelab_message
+          syslog_severity_preset: 6
+          syslog_facility_preset: 1
+          syslog_msgid_preset: container
+  homelab.lua: |
+    function homelab_syslog(tag, timestamp, record)
+      local k = record["kubernetes"] or {}
+      local namespace = k["namespace_name"] or "unknown"
+      local pod = k["pod_name"] or "unknown"
+      local container = k["container_name"] or "unknown"
+      local labels = k["labels"] or {}
+      local app = labels["app"] or labels["app.kubernetes.io/name"] or container
+
+      app = app:gsub("[^A-Za-z0-9._+-]", "_")
+      if not app:match("^[A-Za-z0-9]") then app = "unknown" end
+
+      record["homelab_host"] = k["host"] or "k3s"
+      record["homelab_app"] = "container_" .. app
+      record["homelab_message"] = "namespace=" .. namespace .. " pod=" .. pod ..
+        " container=" .. container .. " " .. tostring(record["log"] or "")
+      return 1, timestamp, record
+    end
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluent-bit
+  namespace: logging
+spec:
+  selector:
+    matchLabels:
+      app: fluent-bit
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: fluent-bit
+    spec:
+      serviceAccountName: fluent-bit
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: fluent-bit
+          image: fluent/fluent-bit:3.2.10
+          imagePullPolicy: IfNotPresent
+          args:
+            - /fluent-bit/bin/fluent-bit
+            - -c
+            - /fluent-bit/etc/fluent-bit.yaml
+          ports:
+            - name: health
+              containerPort: 2020
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: health
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          securityContext:
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: config
+              mountPath: /fluent-bit/etc/fluent-bit.yaml
+              subPath: fluent-bit.yaml
+              readOnly: true
+            - name: config
+              mountPath: /fluent-bit/etc/homelab.lua
+              subPath: homelab.lua
+              readOnly: true
+            - name: containers
+              mountPath: /var/log/containers
+              readOnly: true
+            - name: pods
+              mountPath: /var/log/pods
+              readOnly: true
+            - name: storage
+              mountPath: /var/log/flb-storage
+      volumes:
+        - name: config
+          configMap:
+            name: fluent-bit-config
+        - name: containers
+          hostPath:
+            path: /var/log/containers
+            type: Directory
+        - name: pods
+          hostPath:
+            path: /var/log/pods
+            type: Directory
+        - name: storage
+          hostPath:
+            path: /var/lib/fluent-bit
+            type: DirectoryOrCreate

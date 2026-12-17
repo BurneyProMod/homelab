@@ -5,11 +5,14 @@ Tracked desired state for the k3s application workloads.
 ## Contents
 
 - `namespaces/tools.yaml` — `tools` namespace (`default` is built in).
+- `namespaces/logging.yaml` — namespace for centralized application log shipping.
 - `storage/manyfold-data-pv.yaml` — static NFS PV for Manyfold models.
 - `apps/default.yaml` — changedetection, Homarr, Homebox, Manyfold, and their
   services, config map, and PVCs.
 - `apps/tools.yaml` — code-server, Kanboard, Omni-Tools, Trilium, and their
   services, config maps, and PVCs.
+- `apps/logging.yaml` — Fluent Bit DaemonSet shipping pod logs to CT 115 as
+  RFC5424 syslog with namespace, pod, and container metadata.
 - `secrets.example.yaml` — secret key template. Do not apply directly.
 
 ## Deploy and verify

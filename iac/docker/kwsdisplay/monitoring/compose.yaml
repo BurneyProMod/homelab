@@ -1,5 +1,11 @@
 services:
   snmp-exporter:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_snmp-exporter
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9116/"]
       interval: 30s
@@ -17,6 +23,12 @@ services:
     x-homelab-on-change: {restart: [snmp/]}
 
   node-exporter:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_node-exporter
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9100/metrics"]
       interval: 30s
@@ -37,6 +49,12 @@ services:
       - "127.0.0.1:9100:9100"
 
   blackbox-exporter:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_blackbox-exporter
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9115/-/healthy"]
       interval: 30s
@@ -55,6 +73,12 @@ services:
       - NET_RAW
 
   prometheus:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_prometheus
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
       interval: 30s
@@ -78,6 +102,12 @@ services:
       - "127.0.0.1:9090:9090"
 
   loki:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_loki
     image: grafana/loki:3.7.6
     container_name: loki
     restart: unless-stopped
@@ -91,6 +121,12 @@ services:
       - "127.0.0.1:3100:3100"
 
   alloy:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_alloy
     image: grafana/alloy:latest
     container_name: alloy
     restart: unless-stopped
@@ -106,6 +142,12 @@ services:
       - "0.0.0.0:1514:1514/udp"
 
   grafana:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_grafana
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/health"]
       interval: 30s

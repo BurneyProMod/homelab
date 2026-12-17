@@ -1,5 +1,9 @@
 services:
   postgresql:
+    logging:
+      driver: journald
+      options:
+        tag: container_postgresql
     env_file:
     - .env
     environment:
@@ -19,6 +23,10 @@ services:
     volumes:
     - database:/var/lib/postgresql/data
   server:
+    logging:
+      driver: journald
+      options:
+        tag: container_server
     command: server
     depends_on:
       postgresql:
@@ -40,6 +48,10 @@ services:
     - ./data:/data
     - ./custom-templates:/templates
   worker:
+    logging:
+      driver: journald
+      options:
+        tag: container_worker
     command: worker
     depends_on:
       postgresql:

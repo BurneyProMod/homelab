@@ -49,8 +49,8 @@ echo "== verify =="
 result=0
 diff_manifests || result=$?
 
-# Health: every Deployment/StatefulSet in the app manifests must finish its
-# rollout (new pods ready). Kubernetes keeps the old ReplicaSet serving while
+# Health: every Deployment/StatefulSet/DaemonSet in the app manifests must finish
+# its rollout (new pods ready). Kubernetes keeps the old ReplicaSet serving while
 # a Deployment's new pods are not ready; roll back by hand with
 #   kubectl --context <ctx> -n <ns> rollout undo <kind>/<name>
 echo "== rollout =="
@@ -66,7 +66,7 @@ done < <(python3 - "${K3S_APPS[@]}" <<'PY'
 import sys, yaml
 for path in sys.argv[1:]:
     for doc in yaml.safe_load_all(open(path)):
-        if doc and doc.get("kind") in ("Deployment", "StatefulSet"):
+        if doc and doc.get("kind") in ("Deployment", "StatefulSet", "DaemonSet"):
             m = doc["metadata"]
             print(m.get("namespace", "default"), doc["kind"].lower(), m["name"])
 PY

@@ -12,6 +12,10 @@ services:
       start_period: 90s
     image: baldissaramatheus/tasks.md:latest  # TODO: pin to versioned tag when available
     container_name: tasks.md
+    logging:
+      driver: journald
+      options:
+        tag: container_tasks-md
     env_file: .env
     ports:
       - "8080:8080"

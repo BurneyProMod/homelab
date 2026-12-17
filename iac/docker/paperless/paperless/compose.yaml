@@ -1,11 +1,19 @@
 services:
   broker:
+    logging:
+      driver: journald
+      options:
+        tag: container_broker
     image: docker.io/valkey/valkey:9-alpine
     restart: unless-stopped
     volumes:
       - redisdata:/data
 
   db:
+    logging:
+      driver: journald
+      options:
+        tag: container_db
     image: docker.io/library/postgres:18
     restart: unless-stopped
     environment:
@@ -17,6 +25,10 @@ services:
       - pgdata:/var/lib/postgresql
 
   webserver:
+    logging:
+      driver: journald
+      options:
+        tag: container_webserver
     image: ghcr.io/paperless-ngx/paperless-ngx:latest
     restart: unless-stopped
     depends_on:

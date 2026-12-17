@@ -1,8 +1,8 @@
 # autoheal: restart any container whose healthcheck reports "unhealthy".
 # Docker itself only restarts containers that exit; this covers hangs.
 # kwsdisplay override of iac/docker/_shared/autoheal: Docker is rootless here,
-# so the daemon socket is /run/user/1000/docker.sock and the stack lives
-# under the login user's home (/opt/docker is root-owned).
+# so the daemon socket is /run/user/1000/docker.sock, application logs go directly
+# to CT 115 over TCP syslog, and the stack lives under the login user's home.
 name: autoheal
 # Autoheal reaches Docker only through socket-proxy, which allows exactly two
 # calls: list containers and restart one (no create, exec, inspect or images),
@@ -32,8 +32,11 @@ services:
       timeout: 5s
       retries: 3
     logging:
-      driver: json-file
-      options: {max-size: 10m, max-file: "3"}
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_socket-proxy
 
   autoheal:
     image: willfarrell/autoheal:latest@sha256:ba795096fcead8d1e7e0fb3bf7f91c9dfc84f962a47ff01c878d56845573e827
@@ -50,8 +53,11 @@ services:
     depends_on:
       socket-proxy: {condition: service_healthy}
     logging:
-      driver: json-file
-      options: {max-size: 10m, max-file: "3"}
+      driver: syslog
+      options:
+        syslog-address: tcp://192.168.1.65:514
+        syslog-format: rfc3164
+        tag: container_autoheal
 
 networks:
   socket:

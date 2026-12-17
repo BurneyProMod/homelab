@@ -32,8 +32,9 @@ services:
       timeout: 5s
       retries: 3
     logging:
-      driver: json-file
-      options: {max-size: 10m, max-file: "3"}
+      driver: journald
+      options:
+        tag: container_socket-proxy
 
   autoheal:
     image: willfarrell/autoheal:latest@sha256:ba795096fcead8d1e7e0fb3bf7f91c9dfc84f962a47ff01c878d56845573e827
@@ -50,8 +51,9 @@ services:
     depends_on:
       socket-proxy: {condition: service_healthy}
     logging:
-      driver: json-file
-      options: {max-size: 10m, max-file: "3"}
+      driver: journald
+      options:
+        tag: container_autoheal
 
 networks:
   socket:

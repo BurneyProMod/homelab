@@ -1,5 +1,9 @@
 services:
   vikunja:
+    logging:
+      driver: journald
+      options:
+        tag: container_vikunja
     image: vikunja/vikunja:latest
     env_file: .env
     environment:

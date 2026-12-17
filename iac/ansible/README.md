@@ -166,21 +166,22 @@ search when something fails:
 | You ask | Look in |
 | --- | --- |
 | Why is a host misbehaving? | `hosts/<host>/<program>.log` |
-| Why is a service failing? | `services/<service>/<host>.log` (ollama, dockerd, corosync, HA add-ons, ...) |
+| Why is a service failing? | `services/<service>/<host>.log` (Ollama, Docker containers, HA add-ons, ...) |
 | What is the firewall blocking? | `other/<host>/filterlog.log` |
 | Who sent something unexpected? | `other/unknown-<ip>/<program>.log` |
 
 The host is the **source IP** looked up in `inventory/hosts.yml`; the hostname inside a message
-never picks a folder (the two `caddy` guests become `caddy-<vmid>`). Program names are reduced to
-safe characters, so `..`, `/` or an empty name cannot leave the tree (`unknown-program.log`).
-The service list is `rsyslog_receiver_services` in `roles/rsyslog_receiver/defaults/main.yml`;
-the ruleset is `roles/rsyslog_receiver/templates/listener.conf.j2`.
+never picks a folder. Every guest directory includes its VMID (`caddy-101`, `identity-110`, ...).
+Program names are reduced to safe characters, so `..`, `/` or an empty name cannot leave the tree
+(`unknown-program.log`). The service list is `rsyslog_receiver_services` in
+`roles/rsyslog_receiver/defaults/main.yml`; the ruleset is
+`roles/rsyslog_receiver/templates/listener.conf.j2`.
 
 ```bash
 make ansible-rsyslog-check             # receiver on CT 115, preview
 make ansible-rsyslog                   # apply (restarts rsyslog; UDP sent meanwhile is lost)
-make ansible-rsyslog-forwarder-check   # burndev, preview (asks for sudo)
-make ansible-rsyslog-forwarder         # apply (restarts rsyslog on burndev)
+make ansible-rsyslog-forwarder-check   # selected forwarders, preview (may ask for sudo)
+make ansible-rsyslog-forwarder         # apply (restarts changed forwarders)
 ```
 
 **Before the first apply.** The receiver play stops, changing nothing, unless `logs/.nas-sentinel`
@@ -195,11 +196,23 @@ disk; the guard retries every 60 s. If the bind mount was empty when CT 115 star
 `--check` cannot validate (nothing is written). The failed run leaves the backup beside the file
 (`10-remote-listener.conf.<timestamp>~`).
 
-**Forwarding** (`roles/rsyslog_forwarder`) replaces burndev's hand-made `60-forward.conf` and
-`65-forward-loki.conf`, renaming them to `*.replaced`. To undo by hand: rename them back, remove
-`60-homelab-forward.conf`, restart rsyslog. Each destination (receiver, Loki) has its own bounded
-disk queue in `/var/spool/rsyslog`; this reduces loss during an outage but cannot promise none.
-Add a host by listing it in `rsyslog_forwarders` in `inventory/groups.yml`.
+**Forwarding** (`roles/rsyslog_forwarder`) installs and enables rsyslog, then replaces the
+hand-made `60-forward.conf` and `65-forward-loki.conf`, renaming them to `*.replaced`. New
+forwarders default to the NAS only; burndev also retains Loki through its host vars. Each
+destination has its own bounded disk queue in `/var/spool/rsyslog`, reducing loss during an outage
+but not promising none. Add a host by listing it in `rsyslog_forwarders` in `inventory/groups.yml`.
+
+**Application output:** system-Docker services use the `journald` driver so `docker logs` remains
+available. Rootless Docker on `kwsdisplay` sends TCP syslog directly to CT 115. Both use
+`container_<service>` tags, filed as `services/<service>/<host>.log`; complete tags must fit the
+RFC3164 limit of 32 characters. The Fluent Bit DaemonSet in `iac/kubernetes/apps/logging.yaml`
+ships new k3s pod log entries over RFC5424/TCP with namespace, pod, and container metadata.
+
+**Coverage:** run `make check CHECK=syslog` or `python3 scripts/check-syslog-coverage.py`.
+The checker reports fresh, stale, missing, and explicitly excluded senders. Its manual-sender and
+exclusion lists document access limitations such as pending DHCP reservations and PCT wrapper
+failures. A quiet service with no new output is unverified until a controlled entry is generated;
+a directory alone is not proof of delivery.
 
 **Rotation:** daily, 30 rotations, for the three new folders. An idle log is not rotated
 (`notifempty`), so files of a sender that stopped stay until deleted by hand.

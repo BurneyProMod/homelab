@@ -19,7 +19,7 @@ scan is missing or over 36 hours old, check `~/.local/state/homelab/health-check
 | Unsure what changed | `make audit` | `audit/latest-drift.md` compares live state with the repo |
 
 Replace `lxc-114` with an Ansible host or omit `HOST` for all eligible hosts.
-Other check names are `stacks`, `inventory` and `validate`. A targeted check
+Other check names are `stacks`, `inventory`, `syslog` and `validate`. A targeted check
 refreshes its log and leaves the nightly metrics alone. Read the printed
 `rc` as 0 for clean, 1 for a finding and 2 or higher for a check error.
 A clean drift check only means the configuration matches.

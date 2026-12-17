@@ -331,9 +331,9 @@ backups:
 syslog_tree:
   path: /volume1/homelab/logs
   seen_as: /mnt/synology/homelab/logs (CT 115), /mnt/syn/logs (burndev)
-  live_layout: logs/rsyslog/<sender hostname>/<program>.log, written by the hand-made receiver
-  live_size: 18 GB, no rotation (OPNsense filterlog.log alone is 8.7 GB, about 68 MB/day)
+  live_layout: logs/{hosts,services,other}/ by iac/ansible/roles/rsyslog_receiver
+  live_size: growing; daily rotation with 30 retained rotations
   other_folders: summaries/ (not touched by syslog)
-  desired_layout: logs/{hosts,services,other}/ by iac/ansible/roles/rsyslog_receiver, daily rotation, 30 days; old logs/rsyslog/ is left as is (not rotated, not migrated)
-  state: new layout not deployed; CT-root cannot create folders under logs/ (dr-xr-xr-x in the guest), to be solved first
-  verified: "2026-12-15"
+  old_layout: logs/rsyslog/ is left as is (not written, rotated, or migrated)
+  state: live and writable by CT 115; scripts/check-syslog-coverage.py checks sender presence and freshness
+  verified: "2026-12-17"

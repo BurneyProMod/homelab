@@ -5,6 +5,10 @@
 name: scrutiny-collector
 services:
   collector:
+    logging:
+      driver: journald
+      options:
+        tag: container_collector
     image: ghcr.io/analogj/scrutiny:latest-collector
     container_name: scrutiny-collector
     restart: unless-stopped

@@ -1,5 +1,9 @@
 services:
   lldap:
+    logging:
+      driver: journald
+      options:
+        tag: container_lldap
     image: lldap/lldap:stable
     env_file: .env
     environment:
