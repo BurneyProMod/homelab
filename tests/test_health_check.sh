@@ -75,7 +75,7 @@ test_status_reports_failures_without_live_queries() {
   mkdir -p "$SANDBOX/tf"
   local f="$SANDBOX/tf/homelab_health.prom" c
   {
-    for c in stacks k8s inventory syslog validate backup-runner backup-freshness ha-backup; do
+    for c in stacks k8s inventory syslog storage validate backup-runner backup-freshness ha-backup; do
       echo "homelab_check_exit_code{check=\"$c\"} 0"
     done
     echo 'homelab_check_exit_code{check="caddy"} 2'

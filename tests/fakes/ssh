@@ -29,6 +29,10 @@ case "$cmd" in
     ROOT="$S/lxc/$id" LXC_ID="$id" CADDY_BIN="$S/lxcbin/caddy" CADDY_HEALTH_CMD="$S/lxcbin/health" \
       CADDY_HEALTH_TIMEOUT=0 PATH="$S/lxcbin:$PATH" bash -c "${cmd#*-- }"
     exit $? ;;
+  "bash -s -- homelab-storage-facts")
+    # A Proxmox node for scripts/check-storage.sh: facts from $SANDBOX/storage-facts-<node>.
+    [ -e "$S/node-down-$target" ] && { echo "ssh: connect to host $target: timed out" >&2; exit 255; }
+    cat "$S/storage-facts-$target" ;;
   *"pvesh get "*)
     # Answer from $SANDBOX/pvesh/<path with / as _>.json (tests/fixtures/pve.py).
     path="$(sed -E 's/.*pvesh get ([^ ]+).*/\1/' <<< "$cmd")"

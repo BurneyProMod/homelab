@@ -36,7 +36,7 @@ export ANSIBLE_NOCOLOR=1 HOMELAB_INVENTORY_LIVE=1
 # every night until 2026-12-14. Appended, so an earlier PATH entry still wins.
 export PATH="$PATH:${HEALTH_EXTRA_PATH:-/usr/local/bin}"
 
-ALL=(stacks caddy k8s backup-runner backup-freshness ha-backup inventory syslog validate)
+ALL=(stacks caddy k8s backup-runner backup-freshness ha-backup inventory syslog storage validate)
 if [ "${1:-}" = --status ]; then
   [ -r "$PROM_FILE" ] || { echo "No nightly results at $PROM_FILE. Run on burndev."; exit 2; }
   awk -F '[ "]+' -v expected="${#ALL[@]}" -v dir="$LOGDIR" -v now="$(date +%s)" '
@@ -81,6 +81,7 @@ check_k8s()              { bash scripts/check-k8s-drift.sh; }
 check_backup-runner()    { bash scripts/check-backup-runner-drift.sh; }
 check_backup-freshness() { python3 scripts/check-backup-freshness.py; }
 check_syslog()           { python3 scripts/check-syslog-coverage.py; }
+check_storage()          { bash scripts/check-storage.sh; }
 check_validate()         { make -s validate; }
 check_ha-backup() {
   local newest

@@ -23,6 +23,7 @@ not check; see [docs/operator-reference.md](../docs/operator-reference.md).
 | `backup-secrets.sh` | Encrypted copy of burndev's secrets (called by the config backup) |
 | `backup-metrics.sh` | Backup freshness → node-exporter textfile (root cron, 5 min) |
 | `check-backup-freshness.py` | vzdump freshness (`make backup-check`) |
+| `check-storage.sh` | Proxmox storages active, container rootfs ext4 clean, no kernel ext4 errors (nightly `storage` check) |
 | `deploy-caddy.sh`, `check-caddy-drift.sh` | Edge Caddy pair |
 | `deploy-k8s.sh`, `check-k8s-drift.sh` | k3s manifests |
 | `sync-synology.sh` | Mirror the repo to the NAS |
