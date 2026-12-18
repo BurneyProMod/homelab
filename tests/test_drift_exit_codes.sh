@@ -92,6 +92,17 @@ test_runner_reports_changed_missing_and_writable_files() {
   assert_file_contains "$SANDBOX/d.log" "scripts/lib-paths.sh"
 }
 
+test_runner_ignores_bytecode_its_own_runs_leave() {
+  runner_tree; export JOBS_OWNER; JOBS_OWNER="$(id -un)"
+  local cur="$SANDBOX/lxc/115/opt/homelab/current"
+  mkdir -p "$cur/scripts/__pycache__"
+  echo "x" > "$cur/scripts/__pycache__/backup_plan.cpython-313.pyc"
+  chmod -R go-w "$cur/scripts/__pycache__"
+  runner_drift
+  assert_file_contains "$SANDBOX/d.log" "OK: the release on LXC 115 matches HEAD"
+  assert_file_lacks "$SANDBOX/d.log" "__pycache__"
+}
+
 test_runner_reports_extra_files_and_symlinks_in_place_of_files() {
   runner_tree; export JOBS_OWNER; JOBS_OWNER="$(id -un)"
   local cur="$SANDBOX/lxc/115/opt/homelab/current"

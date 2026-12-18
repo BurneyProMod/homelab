@@ -47,9 +47,10 @@ trap 'rm -rf "$HEAD_TREE"' EXIT
 SHIPPED=(scripts inventory/hosts.yml inventory/backup.yml)   # as deploy-backup-runner.sh ships them
 git archive --format=tar HEAD -- "${SHIPPED[@]}" | tar -x -C "$HEAD_TREE"
 # One line per entry of the current directory: type, checksum (files) or link
-# target (symlinks), path. A file that cannot be read says so.
+# target (symlinks), path. A file that cannot be read says so. __pycache__ is
+# skipped: Python writes it there whenever the runner runs a script as root.
 LIST='set -o pipefail
-find . -mindepth 1 -printf "%y\t%P\n" | while IFS="$(printf "\t")" read -r type path; do
+find . -mindepth 1 -name __pycache__ -prune -o -printf "%y\t%P\n" | while IFS="$(printf "\t")" read -r type path; do
   sum=-
   case "$type" in
     f) if sum="$(sha256sum -- "./$path" 2>/dev/null)"; then sum="${sum%% *}"; else sum=unreadable; fi ;;
