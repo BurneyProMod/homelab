@@ -72,7 +72,7 @@ test_backup_coverage() {
 g[112]["backup"] = None
 g[115]["backup"] = {"label": "ops", "type": "docker", "sources": ["/x"]}
 g[124]["stacks"] = ["autoheal"]; g[124]["backup"] = None'
-  assert_file_contains "$SANDBOX/p.log" "backup: lxc 112: runs actual-budget, tasks-md, vikunja but has no backup sources"
+  assert_file_contains "$SANDBOX/p.log" "backup: lxc 112: runs actual-budget, vikunja but has no backup sources"
   assert_file_contains "$SANDBOX/p.log" "backup: lxc 115: backup type docker but no stacks"
   assert_file_lacks "$SANDBOX/p.log" "lxc 124"
 }

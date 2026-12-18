@@ -10,7 +10,9 @@ services:
       timeout: 10s
       retries: 3
       start_period: 90s
-    image: baldissaramatheus/tasks.md:latest  # TODO: pin to versioned tag when available
+    # Pinned to the digest that ran on LXC 112 when it moved to VM 125 (2026-12-18);
+    # upgrade separately from infrastructure changes.
+    image: baldissaramatheus/tasks.md@sha256:fd3e212fd5619794598418c049feda17810dae4438a84c00a0fb06fe3621b97a
     container_name: tasks.md
     logging:
       driver: journald

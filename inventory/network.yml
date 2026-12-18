@@ -248,7 +248,7 @@ public_hosts:
     verified: "2026-12-13"
 
   - host: tasks.burney.network
-    upstream: "192.168.1.62:8080"
+    upstream: "192.168.1.73:8080"
     edge_auth: []
     app_auth: [none]
     note: "API answers without credentials; only the edge LAN gate protects it"
