@@ -15,8 +15,6 @@ MANUAL_SENDERS = {
     "homeassistant",
     "kws-rpi-1",  # UniFi-only forwarder; general host forwarding needs interactive sudo.
     "synology",
-    "lxc-114",  # PCT become-wrapper failure.
-    "lxc-123",  # PCT become-wrapper failure.
 }
 EXCLUDED = {
     "lxc-102": "DHCP reservation pending",
