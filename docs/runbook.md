@@ -316,6 +316,43 @@ bash scripts/restore-app-data.sh drill                       # newest point, thi
 bash scripts/restore-app-data.sh drill --target guest:paperless
 ```
 
+### Manual restore tests (after a backup change, and once a year)
+
+The drill neither loads a database dump nor restores a guest image. Test both
+by hand. Nothing here touches the production guest or database.
+
+**Load a Postgres dump** on burndev into a throwaway container with no network:
+
+```bash
+D=/mnt/syn/backups/homelab/snapshots/<point>/postgres/paperless/<dump>.sql
+docker run -d --name pgrestoretest --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18
+docker exec pgrestoretest psql -U postgres -c "create role paperless login" -c "create database paperless owner paperless"
+docker exec -i pgrestoretest psql -U postgres -d paperless -v ON_ERROR_STOP=1 -q < "$D"
+docker rm -f pgrestoretest
+```
+
+Before removing it, compare a few row counts (documents, tags, users,
+`django_migrations`) with the live database inside `begin read only`.
+
+**Restore a guest** to a spare VMID on node-local storage. Remove its network
+interface **before it boots**, and check `pct config` for bind mounts (`mpN`),
+devices (`devN`, `lxc.*` entries) and HA membership:
+
+```bash
+pct restore 9101 syn-backups-gpu:backup/<vzdump-lxc-101-...>.tar.zst --storage local-lvm --unique 1 --hostname caddy-restoretest --onboot 0
+pct set 9101 --delete net0
+pct config 9101
+pct start 9101    # check services and data, then:
+pct stop 9101 && pct destroy 9101 --purge
+```
+
+Last passed (2026-12-17):
+- App-data drill `guest:archives`: 217 paths, owners and SQLite integrity ok.
+- Paperless dump: loaded with no errors, 75 tables, row counts matched live.
+- CT 101 (caddy) vzdump: restored in 10 s, booted without a network, Caddyfile
+  and `/var/lib/caddy` matched production, `caddy validate` passed. Destroyed
+  afterwards.
+
 ### Before updating guests
 
 `make ansible-proxmox-update` refuses to start unless the selected guests
