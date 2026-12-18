@@ -7,9 +7,10 @@
 #
 # Second check: the guests' application data (app-data runner targets) must be
 # a fresh copy in a verified, recent recovery point
-# (scripts/check-app-data-freshness.py --verify). Runs on the controller,
-# which needs the NAS mounted (burndev: /mnt/syn). To override for one run:
-# -e proxmox_update_require_fresh_app_data=false
+# (scripts/check-app-data-freshness.py --verify). Runs as root on the backup
+# runner (backup.runner in inventory/backup.yml), from its deployed release:
+# the verify reads every copy, and the k3s copies are readable only by the
+# runner's root. To override for one run: -e proxmox_update_require_fresh_app_data=false
 - name: Preflight - require recent backups of the guests being updated
   hosts: proxmox_guests_running
   gather_facts: false
@@ -17,6 +18,7 @@
     proxmox_update_require_fresh_backup: true
     proxmox_update_require_fresh_app_data: true
     proxmox_update_backup_max_age_hours: 28
+    proxmox_update_app_data_runner: lxc-115   # backup.runner (operations)
   tasks:
     - name: Check backup freshness of the selected guests
       ansible.builtin.command:
@@ -56,11 +58,12 @@
     - name: Check app-data recovery points of the selected guests
       ansible.builtin.command:
         argv: >-
-          {{ ['python3', playbook_dir ~ '/../../../scripts/check-app-data-freshness.py',
+          {{ ['python3', '/opt/homelab/current/scripts/check-app-data-freshness.py',
               '--verify', '--max-age-hours', proxmox_update_backup_max_age_hours | string]
              + (ansible_play_hosts | map('extract', hostvars, 'proxmox_vmid')
                 | map('string') | map('regex_replace', '^', '--vmid=') | list) }}
-      delegate_to: localhost
+      delegate_to: "{{ proxmox_update_app_data_runner }}"
+      become: true
       run_once: true
       register: app_data_freshness
       changed_when: false

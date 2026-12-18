@@ -259,8 +259,9 @@ ssh burndev df -h /data/pool
 
 On burndev, run `make app-backup-check` for all planned targets or
 `make app-backup-check VMID=114` for one guest. This reads the NAS without
-starting a backup. To verify the files too, use
-`python3 scripts/check-app-data-freshness.py --all --verify`.
+starting a backup. To verify the files too, run
+`python3 /opt/homelab/current/scripts/check-app-data-freshness.py --all --verify`
+as root on the runner (CT 115): only its root can read the k3s copies.
 
 - For a missing target, compare `python3 scripts/backup_plan.py run` with the inventory.
 - For a failed copy, read `/var/log/backup-app-data.log` on the runner (LXC 115).
@@ -358,8 +359,8 @@ Last passed (2026-12-17):
 `make ansible-proxmox-update` refuses to start unless the selected guests
 have a fresh vzdump image (`scripts/check-backup-freshness.py`) **and** their
 app data is a fresh copy in a verified recovery point
-(`scripts/check-app-data-freshness.py --verify`). Run the controller with the
-NAS mounted. Overrides, for one run only: `-e proxmox_update_require_fresh_backup=false`,
+(`scripts/check-app-data-freshness.py --verify`, run as root on the backup
+runner). Overrides, for one run only: `-e proxmox_update_require_fresh_backup=false`,
 `-e proxmox_update_require_fresh_app_data=false`.
 
 ## Emergency contacts
