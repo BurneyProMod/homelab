@@ -159,6 +159,10 @@ addresses:
     host: k3s-gpu
     verified: "2026-10-22"
 
+  - ip: 192.168.1.73
+    host: docker (VM 125)
+    verified: "2026-12-18"
+
   - ip: 192.168.1.125
     host: kws-rpi-1 (UniFi)
     verified: assumed

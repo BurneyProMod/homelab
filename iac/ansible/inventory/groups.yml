@@ -25,6 +25,7 @@ all:
         lxc-113:   # archives
         lxc-114:   # files
         lxc-119:   # paperless
+        vm-125:    # docker (Docker VM)
     media:
       hosts:
         lxc-111:   # immich
@@ -70,6 +71,7 @@ all:
         vm-120:
         vm-121:
         vm-122:
+        vm-125:
         # lxc-102 and lxc-104 stay out until their DHCP addresses are reserved.
         # kws-rpi-1 retains its UniFi-only forwarder; unattended sudo is unavailable.
     windows:

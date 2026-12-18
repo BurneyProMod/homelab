@@ -35,5 +35,5 @@ test_full_set_names_explicit_exclusions() {
   assert_file_contains "$SANDBOX/coverage.log" "EXCLUDED lxc-102"
   assert_file_contains "$SANDBOX/coverage.log" "EXCLUDED lxc-104"
   assert_file_contains "$SANDBOX/coverage.log" "EXCLUDED tvpc"
-  assert_file_contains "$SANDBOX/coverage.log" "SUMMARY expected=24 findings=24"
+  assert_file_contains "$SANDBOX/coverage.log" "SUMMARY expected=25 findings=25"
 }

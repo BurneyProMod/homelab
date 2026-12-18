@@ -107,8 +107,8 @@ test_old_storage_inventory_fails() {
 ST = L('inventory/storage.yml')
 for d in ST['burndev_data_disks']: d['device'] = 'sd?'; d.pop('serial')
 ST['burndev_data_disks'][0]['device'] = 'sdf'
-print('\n'.join(inventory_violations(H, N, S, set(), ST))); raise SystemExit"
+print('\n'.join(inventory_violations(H, N, S, {'autoheal', 'scrutiny-collector'}, ST))); raise SystemExit"
   assert_file_contains "$SANDBOX/p.log" "disk: storage.yml burndev disk disk1: no serial (device 'sdf'"
-  inv "print('\n'.join(inventory_violations(H, N, S, set(), L('inventory/storage.yml')))); raise SystemExit"
+  inv "print('\n'.join(inventory_violations(H, N, S, {'autoheal', 'scrutiny-collector'}, L('inventory/storage.yml')))); raise SystemExit"
   assert_eq "$(cat "$SANDBOX/p.log")" ""
 }

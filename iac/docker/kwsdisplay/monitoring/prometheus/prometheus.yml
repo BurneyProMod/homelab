@@ -62,6 +62,7 @@ scrape_configs:
           - 192.168.1.67     # paperless LXC 119
           - 192.168.1.68     # stash LXC 123
           - 192.168.1.69     # scrutiny LXC 124
+          - 192.168.1.73     # docker VM 125
           - 192.168.1.125    # kws-rpi-1 (UniFi)
           - 192.168.1.129    # homeassistant
           # Not probed, on purpose (scripts/check-monitoring.py enforces this
