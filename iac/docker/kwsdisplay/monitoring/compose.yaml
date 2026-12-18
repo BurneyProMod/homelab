@@ -1,10 +1,8 @@
 services:
   snmp-exporter:
     logging:
-      driver: syslog
+      driver: journald
       options:
-        syslog-address: tcp://192.168.1.65:514
-        syslog-format: rfc3164
         tag: container_snmp-exporter
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9116/"]
@@ -24,10 +22,8 @@ services:
 
   node-exporter:
     logging:
-      driver: syslog
+      driver: journald
       options:
-        syslog-address: tcp://192.168.1.65:514
-        syslog-format: rfc3164
         tag: container_node-exporter
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9100/metrics"]
@@ -50,10 +46,8 @@ services:
 
   blackbox-exporter:
     logging:
-      driver: syslog
+      driver: journald
       options:
-        syslog-address: tcp://192.168.1.65:514
-        syslog-format: rfc3164
         tag: container_blackbox-exporter
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9115/-/healthy"]
@@ -74,10 +68,8 @@ services:
 
   prometheus:
     logging:
-      driver: syslog
+      driver: journald
       options:
-        syslog-address: tcp://192.168.1.65:514
-        syslog-format: rfc3164
         tag: container_prometheus
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
@@ -103,10 +95,8 @@ services:
 
   loki:
     logging:
-      driver: syslog
+      driver: journald
       options:
-        syslog-address: tcp://192.168.1.65:514
-        syslog-format: rfc3164
         tag: container_loki
     image: grafana/loki:3.7.6
     container_name: loki
@@ -122,10 +112,8 @@ services:
 
   alloy:
     logging:
-      driver: syslog
+      driver: journald
       options:
-        syslog-address: tcp://192.168.1.65:514
-        syslog-format: rfc3164
         tag: container_alloy
     image: grafana/alloy:latest
     container_name: alloy
@@ -143,10 +131,8 @@ services:
 
   grafana:
     logging:
-      driver: syslog
+      driver: journald
       options:
-        syslog-address: tcp://192.168.1.65:514
-        syslog-format: rfc3164
         tag: container_grafana
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/health"]

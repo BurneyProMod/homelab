@@ -2,7 +2,7 @@
 # Docker itself only restarts containers that exit; this covers hangs.
 # Shared by every Docker host (stacks: [autoheal] in inventory/hosts.yml);
 # a host can override it with iac/docker/<host>/autoheal/ (kwsdisplay does,
-# for its rootless Docker socket and direct syslog; identity does, to leave OpenBao out).
+# for its rootless Docker socket; identity does, to leave OpenBao out).
 name: autoheal
 # Autoheal reaches Docker only through socket-proxy, which allows exactly two
 # calls: list containers and restart one (no create, exec, inspect or images),

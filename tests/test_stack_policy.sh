@@ -87,7 +87,7 @@ test_missing_docker_is_a_clear_error() {
 test_autoheal_overrides_differ_from_shared_only_where_documented() {
   # Two hosts override _shared/autoheal only for documented reasons
   # (identity: watch only labelled containers, so OpenBao is never restarted;
-  # kwsdisplay: rootless Docker socket and direct syslog). Anything else must
+  # kwsdisplay: rootless Docker socket). Anything else must
   # stay identical, so a fix to the shared file cannot silently miss a copy.
   python3 - "$REPO_DIR/iac/docker" <<'PY' > "$SANDBOX/ah.log" 2>&1 || fail "$(cat "$SANDBOX/ah.log")"
 import sys, yaml
@@ -100,17 +100,6 @@ def undo_kwsdisplay(d):
     proxy["volumes"] = ["/var/run/docker.sock:/var/run/docker.sock:ro"
                         if v.startswith("/run/user/1000/docker.sock:") else v
                         for v in proxy["volumes"]]
-    for name, service in d["services"].items():
-        expected = {
-            "driver": "syslog",
-            "options": {
-                "syslog-address": "tcp://192.168.1.65:514",
-                "syslog-format": "rfc3164",
-                "tag": f"container_{name}",
-            },
-        }
-        assert service["logging"] == expected, f"kwsdisplay {name}: unexpected logging change"
-        service["logging"] = shared["services"][name]["logging"]
 
 allowed = {
     "identity": lambda d: d["services"]["autoheal"]["environment"].__setitem__("AUTOHEAL_CONTAINER_LABEL", "all"),

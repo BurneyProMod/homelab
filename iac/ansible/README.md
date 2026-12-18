@@ -202,8 +202,10 @@ forwarders default to the NAS only; burndev also retains Loki through its host v
 destination has its own bounded disk queue in `/var/spool/rsyslog`, reducing loss during an outage
 but not promising none. Add a host by listing it in `rsyslog_forwarders` in `inventory/groups.yml`.
 
-**Application output:** system-Docker services use the `journald` driver so `docker logs` remains
-available. Rootless Docker on `kwsdisplay` sends TCP syslog directly to CT 115. Both use
+**Application output:** Docker services use the `journald` driver so `docker logs` remains
+available and the host's forwarder queues their output while CT 115 is down; this includes rootless
+Docker on `kwsdisplay`. A direct TCP `syslog` driver is avoided: a container cannot start while its
+syslog server is unreachable. Services use
 `container_<service>` tags, filed as `services/<service>/<host>.log`; complete tags must fit the
 RFC3164 limit of 32 characters. The Fluent Bit DaemonSet in `iac/kubernetes/apps/logging.yaml`
 ships new k3s pod log entries over RFC5424/TCP with namespace, pod, and container metadata.
