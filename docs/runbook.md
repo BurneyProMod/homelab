@@ -269,6 +269,31 @@ as root on the runner (CT 115): only its root can read the k3s copies.
 - If the targets succeeded but the run failed, check the end of that log for
   snapshot creation or pruning errors. The runner uses the NAS as UID 100000.
 
+### Move a Compose stack to the Docker VM
+
+A new Docker host first needs `rsync` (the Debian cloud image has none) and the
+runner's public key (`/root/.ssh/id_ed25519_backup.pub` on LXC 115) in root's
+`authorized_keys`. Without them its app-data backup fails.
+
+1. In the repo: move the stack's folder to `iac/docker/docker/` (keep
+   `live-path`, so the project name stays), pin the image to the running
+   digest, and move its stack and backup source in `hosts.yml`. Update the
+   Caddy upstream, `network.yml` and `services.yml`. `make validate`.
+2. On the old host: `docker compose down`, never `-v`. Its folder is the
+   rollback copy.
+3. Copy the folder with its numeric owners and compare checksums, then
+   `make deploy-stacks HOST=vm-125 STACK=<stack>` and
+   `bash scripts/deploy-caddy.sh --apply`.
+4. Commit, then `bash scripts/deploy-backup-runner.sh` the same day: the runner
+   uses its own copy of `hosts.yml`, and until then it keeps backing up the old
+   host's folder.
+5. After the next backup: `check-app-data-freshness.py --vmid 125`, restore the
+   stack to a side folder (next section) and compare it with the live one.
+6. Reboot the old host and check that the stack stays down there.
+
+Roll back: stop it on the VM; if it has new data, copy that back; start it on
+the old host; revert the commit, then redeploy Caddy and the runner.
+
 ### Restore app data from a recovery point
 
 App-data recovery points live under `backups/homelab/snapshots/<point>/` on
@@ -353,6 +378,12 @@ Last passed (2026-12-17):
 - CT 101 (caddy) vzdump: restored in 10 s, booted without a network, Caddyfile
   and `/var/lib/caddy` matched production, `caddy validate` passed. Destroyed
   afterwards.
+
+Last passed (2026-12-19):
+- App-data `guest:docker` (tasks-md): contents, owners and modes matched live,
+  and a container without a network served the copy.
+- VM 125 (docker) vzdump: restored with `qmrestore`, booted without a network,
+  and Docker, autoheal and tasks-md came up healthy. Destroyed afterwards.
 
 ### Before updating guests
 
