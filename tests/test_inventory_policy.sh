@@ -24,13 +24,13 @@ test_fields_and_unique() {
   inv '
 del g[110]["node"]
 g[111]["state"] = "paused"
-H["guests"]["lxc"].append(dict(g[112]))
+H["guests"]["lxc"].append(dict(g[113]))
 S["services"].append(dict(svc["Immich"]))'
   assert_file_contains "$SANDBOX/p.log" "fields: lxc 110: no node"
   assert_file_contains "$SANDBOX/p.log" "fields: lxc 111: state 'paused' is not one of"
-  assert_file_contains "$SANDBOX/p.log" "unique: guest id 112 appears 2 times"
+  assert_file_contains "$SANDBOX/p.log" "unique: guest id 113 appears 2 times"
   assert_file_contains "$SANDBOX/p.log" "unique: service name 'Immich' appears 2 times"
-  assert_file_contains "$SANDBOX/p.log" "unique: backup label 'apps' appears 2 times"
+  assert_file_contains "$SANDBOX/p.log" "unique: backup label 'archives' appears 2 times"
 }
 
 test_references() {
@@ -69,10 +69,10 @@ N["addresses"].append({"ip": "192.168.1.99", "host": "lxc-124 (scrutiny)"})'
 
 test_backup_coverage() {
   inv '
-g[112]["backup"] = None
+g[113]["backup"] = None
 g[115]["backup"] = {"label": "ops", "type": "docker", "sources": ["/x"]}
 g[124]["stacks"] = ["autoheal"]; g[124]["backup"] = None'
-  assert_file_contains "$SANDBOX/p.log" "backup: lxc 112: runs actual-budget but has no backup sources"
+  assert_file_contains "$SANDBOX/p.log" "backup: lxc 113: runs karakeep but has no backup sources"
   assert_file_contains "$SANDBOX/p.log" "backup: lxc 115: backup type docker but no stacks"
   assert_file_lacks "$SANDBOX/p.log" "lxc 124"
 }

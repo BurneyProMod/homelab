@@ -107,10 +107,10 @@ services:
     verified: "2026-10-22"
 
   - name: Actual Budget
-    host: lxc-112
+    host: vm-125
     node: pve-exu
     runtime: Docker
-    endpoint: 192.168.1.62:5006
+    endpoint: 192.168.1.73:5006
     state: running
     data_class: irreplaceable
     importance: high

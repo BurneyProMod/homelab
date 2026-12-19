@@ -241,7 +241,7 @@ public_hosts:
     verified: "2026-12-13"
 
   - host: actual.burney.network
-    upstream: "192.168.1.62:5006"
+    upstream: "192.168.1.73:5006"
     edge_auth: []
     app_auth: [oidc]
     note: "needs-bootstrap reports loginMethod openid"

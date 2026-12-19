@@ -4,7 +4,9 @@ services:
       driver: journald
       options:
         tag: container_actual_server
-    image: docker.io/actualbudget/actual-server:latest
+    # 26.11.0: the digest that ran on LXC 112 when it moved to VM 125; upgrade
+    # separately from infrastructure changes.
+    image: docker.io/actualbudget/actual-server@sha256:06cf186569cf58d93e12659ff1a517b65b5b0ebee7050a3991d4bd8a1d398da6
     env_file: .env
     ports:
       - 5006:5006
