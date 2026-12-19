@@ -25,7 +25,7 @@ image_healthcheck:
 # <dir>/<stack>/<service>: reason
 healthcheck_exempt:
   burndev/scrutiny-collector/collector: cron job runner with no server to probe; restart policy covers crashes
-  docker-apps/vikunja/vikunja: scratch image, no shell or HTTP client to probe with
+  docker/vikunja/vikunja: scratch image, no shell or HTTP client to probe with
   kwsdisplay/monitoring/loki: distroless image, no shell or HTTP client; Prometheus up{} covers it
   kwsdisplay/monitoring/alloy: no HTTP client in image; Prometheus up{} covers it
 

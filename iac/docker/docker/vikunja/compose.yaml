@@ -4,7 +4,9 @@ services:
       driver: journald
       options:
         tag: container_vikunja
-    image: vikunja/vikunja:latest
+    # 2.8.0: the digest that ran on LXC 112 when it moved to VM 125; upgrade
+    # separately from infrastructure changes.
+    image: vikunja/vikunja@sha256:35d937baf3b5d5803bed6b9e11d007448b7b536df9e4346dc35551e1072636c3
     env_file: .env
     environment:
       VIKUNJA_SERVICE_PUBLICURL: https://vikunja.burney.network/

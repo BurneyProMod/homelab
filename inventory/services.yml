@@ -96,10 +96,10 @@ services:
 
   # Apps (pve-exu)
   - name: Vikunja
-    host: lxc-112
+    host: vm-125
     node: pve-exu
     runtime: Docker
-    endpoint: 192.168.1.62:3456
+    endpoint: 192.168.1.73:3456
     state: running
     data_class: important
     importance: medium
