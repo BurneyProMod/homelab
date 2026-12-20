@@ -20,6 +20,22 @@ Without that directory, nothing changes for the stack.
 host's `stacks:` list there decides what is deployed. `_shared/<stack>/` is
 used by any host that lists the stack and has no own copy (autoheal).
 
+## Layout on a Docker VM
+
+Each stack has one folder, `/opt/docker/<stack>/`:
+
+- `compose.yaml` and `.env` (0600), both written by the deploy
+- config and data in subfolders, with the names the stack already uses, bound
+  as `./<name>`. Databases may use named volumes instead; they stay in Docker's
+  default location. Docker runs with its default daemon settings
+
+Exceptions:
+
+- VM 125: stacks move here from `/home/npburney/docker/` one at a time; each
+  `live-path` says where a stack is now
+- stash: its library is the NAS mount `/srv/stash` (docs/runbook.md)
+- LXCs, burndev and kwsdisplay keep their paths (`live-path`)
+
 `policy.yml` records image-provided healthchecks and justified exemptions for
 `scripts/check-policy.py`.
 

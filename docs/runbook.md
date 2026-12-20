@@ -295,6 +295,24 @@ runner's public key (`/root/.ssh/id_ed25519_backup.pub` on LXC 115) in root's
 Roll back: stop it on the VM; if it has new data, copy that back; start it on
 the old host; revert the commit, then redeploy Caddy and the runner.
 
+### Move a stack to /opt/docker on the same VM
+
+1. In the repo: `live-path` and the backup source in `hosts.yml`.
+   `make validate`.
+2. On the VM: `docker compose down` in the old folder (never `-v`),
+   `cp -a` it to `/opt/docker/<stack>`, rename the copy's compose file to
+   `compose.yaml`, and compare the two. The same folder name keeps the project
+   name and its named volumes.
+3. `make deploy-stacks HOST=vm-125 STACK=<stack>`, then `docker compose up -d`
+   in the new folder: the deploy starts nothing when the copied files already
+   match. Check the app. Commit, then `bash scripts/deploy-backup-runner.sh`.
+4. After the next backup, restore the stack from the new path and compare. Then
+   delete the old folder, and on LXC 115 its copy in
+   `backups/homelab/current/docker/docker/`: the backup never removes it, so it
+   would look current in every new recovery point.
+
+Roll back before step 4: `docker compose down`, start the old folder, revert.
+
 ### NAS folders on the Docker VM
 
 Only stash uses one: its library. `/etc/fstab` on VM 125 (needs `nfs-common`):
