@@ -96,10 +96,11 @@ check_inventory() {
 }
 
 # One line per Docker host: "host N" (unhealthy count) or "host -" (could not
-# ask it; before, such a host silently dropped out of the metrics).
+# ask it; before, such a host silently dropped out of the metrics). On VM 125
+# Ansible is not root and Docker needs sudo.
 unhealthy_containers() {
   (cd iac/ansible && timeout 600 "$ANSIBLE" stack_hosts -o -m ansible.builtin.shell \
-      -a 'ids=$(docker ps -q --filter health=unhealthy) || exit 1; echo "$ids" | wc -w') 2>/dev/null \
+      -a 'f="ps -q --filter health=unhealthy"; ids=$(docker $f 2>/dev/null || sudo -n docker $f) || exit 1; echo "$ids" | wc -w') 2>/dev/null \
     | sed -nE -e 's/^([^ |]+) \| CHANGED.*\(stdout\) *([0-9]+).*/\1 \2/p' \
               -e 's/^([^ |]+) \| (UNREACHABLE|FAILED).*/\1 -/p'
 }
