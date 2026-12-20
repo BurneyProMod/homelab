@@ -120,7 +120,7 @@ To preview or update only selected guests, run the playbook directly from `iac/a
 ```bash
 .venv/bin/ansible-playbook playbooks/update-proxmox.yml --check --limit lxc-118
 .venv/bin/ansible-playbook playbooks/update-proxmox.yml --limit lxc-118
-.venv/bin/ansible-playbook playbooks/update-proxmox.yml --limit 'proxmox_guests_running:!lxc-113'
+.venv/bin/ansible-playbook playbooks/update-proxmox.yml --limit 'proxmox_guests_running:!lxc-114'
 ```
 
 The last example excludes a guest temporarily; it does not change its recorded

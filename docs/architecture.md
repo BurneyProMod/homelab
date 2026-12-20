@@ -2,8 +2,9 @@
 
 ## Summary
 
-Three Lenovo mini PCs run a Proxmox VE 9.3 cluster hosting 14 unprivileged
-LXCs and three k3s VMs. A separate bare-metal Debian box,
+Three Lenovo mini PCs run a Proxmox VE 9.3 cluster running nine unprivileged
+LXCs, three k3s VMs and one Docker VM (125). Five more LXCs (112, 113, 119,
+123, 124) are stopped and kept for rollback; their stacks moved to VM 125. A separate bare-metal Debian box,
 `burndev`, holds 68 TB of media on mergerfs and now also runs the entire media
 stack (Jellyfin, *arr apps, qBittorrent) as Docker containers. A two-node Caddy
 pair behind a keepalived VIP fronts all public sites, with Authentik + LLDAP for
@@ -22,7 +23,7 @@ Internet → OPNsense (.1) → LAN 192.168.1.0/24
                                 ↓
             forward-auth → Authentik (.66) → LLDAP (.60)
                                 ↓
-            apps on LXCs, k3s NodePorts, burndev Docker services
+            apps on VM 125 and LXCs, k3s NodePorts, burndev Docker services
 ```
 
 ## Execution stacks
@@ -32,7 +33,8 @@ Internet → OPNsense (.1) → LAN 192.168.1.0/24
 | Edge | PVE → LXC → native Caddy + keepalived | 3 |
 | SSO | PVE → LXC → Docker → local-lvm | 4 |
 | Directory/secrets | PVE → LXC → Docker → loop image on NFS | 5 |
-| Docker apps | PVE → LXC → Docker → loop image on NFS | 5 |
+| Docker apps | PVE → VM 125 → Docker → local-lvm (stash library on NFS) | 4 |
+| Files | PVE → LXC → Docker → loop image on NFS | 5 |
 | Immich | PVE → LXC → Docker → NFS loop image + NFS library | 5+ |
 | k3s apps | PVE → VM → k3s/containerd → local-path hostPath | 6 |
 | Media stack | burndev bare metal → Docker → local mergerfs bind mounts | 2 |
@@ -43,7 +45,7 @@ Internet → OPNsense (.1) → LAN 192.168.1.0/24
 
 | Layer | Source in repo | Deployed by | Drift check |
 |-------|----------------|-------------|-------------|
-| Compose stacks (11 Docker hosts) | `iac/docker/<host>/<stack>/` | `make deploy-stacks` | `make stacks-check` |
+| Compose stacks (7 Docker hosts) | `iac/docker/<host>/<stack>/` | `make deploy-stacks` | `make stacks-check` |
 | Edge Caddy + keepalived | `config/caddy/` | `scripts/deploy-caddy.sh` | `scripts/check-caddy-drift.sh` |
 | k3s apps | `iac/kubernetes/` | `scripts/deploy-k8s.sh` | `scripts/check-k8s-drift.sh` |
 | Backup runner (LXC 115) | `scripts/`, `inventory/hosts.yml` and `inventory/backup.yml` | `scripts/deploy-backup-runner.sh` | `scripts/check-backup-runner-drift.sh` |

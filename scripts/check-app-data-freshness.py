@@ -16,7 +16,7 @@ Exit status: 0 = all fresh, 1 = at least one target not fresh,
 2 = status or recovery point unreadable, or bad arguments.
 
 Example (on burndev, where the NAS is /mnt/syn):
-  scripts/check-app-data-freshness.py --vmid 114 --vmid 119 --verify
+  scripts/check-app-data-freshness.py --vmid 114 --vmid 125 --verify
 """
 
 import argparse

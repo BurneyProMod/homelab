@@ -151,7 +151,8 @@ covered: set[int] = set()
 for m in re.finditer(r"^\s*vmid\s+(\S+)", pve["jobs"], re.M):
     covered |= {int(x) for x in m.group(1).split(",")}
 for vmid, live in sorted(live_guests.items()):
-    if vmid not in covered:
+    retired = inv_guests.get(vmid, ({},))[0].get("vzdump", True) is False
+    if vmid not in covered and not retired:
         drift("backups", f"vzdump {vmid} {live['name']}", "(expected in a job)", "in no vzdump job")
 
 # ---- Per-host probes -------------------------------------------------------

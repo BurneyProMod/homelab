@@ -8,7 +8,7 @@ archive() { # node vmid age_hours [kind]
   touch -d "@$(( $(date +%s) - $3 * 3600 ))" "$f"
 }
 metrics() {
-  export TEXTFILE_DIR="$SANDBOX/textfile" INVENTORY="$REPO_DIR/tests/fixtures/inventory-hosts.yml"
+  export TEXTFILE_DIR="$SANDBOX/textfile" INVENTORY="${INVENTORY:-$REPO_DIR/tests/fixtures/inventory-hosts.yml}"
   RC=0; bash "$REPO_DIR/scripts/backup-metrics.sh" > "$SANDBOX/out.log" 2>&1 || RC=$?
 }
 val() { awk -v m="$1{" -v l="job=\"vzdump-$2\"" 'index($0, m) == 1 && index($0, l) {print $2}' "$SANDBOX/textfile/homelab_backup.prom"; }
@@ -34,6 +34,15 @@ test_extra_archives_do_not_inflate_completed() {
   metrics
   assert_eq "$(val homelab_backup_completed_guests pve-a)" 1
   assert_eq "$(val homelab_backup_success pve-a)" 1
+}
+
+test_retired_guest_is_not_expected() {
+  sed 's/{id: 202,/{id: 202, vzdump: false,/' "$REPO_DIR/tests/fixtures/inventory-hosts.yml" > "$SANDBOX/hosts.yml"
+  INVENTORY="$SANDBOX/hosts.yml"
+  archive pve-a 201 2; archive pve-c 203 2 qemu
+  metrics
+  assert_eq "$(val homelab_backup_expected_guests pve-b)" 0
+  assert_eq "$(val homelab_backup_expected_guests pve-a)" 1
 }
 
 # ── states (ok / failed / stale / unknown) and publishing ────────────────────

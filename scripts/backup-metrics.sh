@@ -209,7 +209,8 @@ metric homelab_backup_expected_targets "job=\"app-data\"" "$app_expected"
 metric homelab_backup_completed_targets "job=\"app-data\"" "$app_completed"
 
 # ── Proxmox vzdump ───────────────────────────────────────────────────────────
-# Expected VMIDs per node are derived from inventory/hosts.yml.
+# Expected VMIDs per node are derived from inventory/hosts.yml, without retired
+# guests (vzdump: false).
 mapfile -t VZDUMP_NODES < <(python3 - "$INVENTORY" <<'PY'
 import sys, yaml
 with open(sys.argv[1]) as f:
@@ -218,7 +219,7 @@ for node in inv.get('proxmox_cluster', {}).get('nodes', []):
     ids = []
     for kind in ('lxc', 'vm'):
         for g in inv.get('guests', {}).get(kind, []):
-            if g.get('node') == node:
+            if g.get('node') == node and g.get('vzdump', True) is not False:
                 ids.append(str(g['id']))
     print(f"{node}|{','.join(ids)}")
 PY

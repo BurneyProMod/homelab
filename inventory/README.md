@@ -14,6 +14,7 @@ Files are YAML and are validated by `make inventory-lint`.
 
 `hosts.yml` is also the machine source: each guest/host carries `role`,
 `stacks` (Compose stacks deployed there) and `backup` (`null` = vzdump only).
+`vzdump: false` marks a retired guest that is in no vzdump job on purpose.
 
 ## Verification status
 
