@@ -1,5 +1,9 @@
 services:
   stash:
+    logging:
+      driver: journald
+      options:
+        tag: container_stash
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/healthz"]
       interval: 30s
