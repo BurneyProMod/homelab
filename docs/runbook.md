@@ -19,8 +19,8 @@ make audit         # live state vs repo (read-only); report in audit/latest-drif
 ### Deploy or check Compose stacks
 
 ```bash
-make stacks-check HOST=lxc-112                  # omit HOST to check every stack host
-make deploy-stacks HOST=lxc-112 STACK=vikunja   # apply one stack
+make stacks-check HOST=vm-125                   # omit HOST to check every stack host
+make deploy-stacks HOST=vm-125 STACK=vikunja    # apply one stack
 ```
 
 Each stack is first built complete in a temporary directory on the target and
