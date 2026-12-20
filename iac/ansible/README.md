@@ -30,7 +30,7 @@ Host configuration, health, and Proxmox update playbooks. Run from this director
   the Proxmox nodes themselves, one node at a time (see "Proxmox node updates").
 - `playbooks/proxmox-scrutiny-collector.yml`: systemd drop-in that makes the
   nodes' `scrutiny-collector.service` retry every 30s (max 10 in 10 min) instead
-  of failing when Scrutiny (CT 124) or the node's network is not up yet.
+  of failing when Scrutiny (VM 125) or the node's network is not up yet.
 - `roles/k3s_node_maintenance/`: drain and restore tasks wrapped around each
   k3s server's update by the VM play of `update-proxmox.yml`.
 - `playbooks/proxmox-vzdump.yml`: node-local `/etc/vzdump.conf` (local

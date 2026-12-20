@@ -324,7 +324,7 @@ public_hosts:
     verified: "2026-12-13"
 
   - host: scrutiny.burney.network
-    upstream: "192.168.1.69:8080"
+    upstream: "192.168.1.73:8081"
     edge_auth: [forward-auth]
     app_auth: [none]
     note: "Scrutiny has no login of its own; forward auth is the only gate"

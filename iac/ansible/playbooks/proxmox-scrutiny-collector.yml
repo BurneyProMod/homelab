@@ -1,11 +1,13 @@
 ---
-# Make the Scrutiny SMART collector on the Proxmox nodes retry when it fails.
+# Make the Scrutiny SMART collector on the Proxmox nodes retry when it fails,
+# and point it at the Scrutiny hub.
 #
 # scrutiny-collector.service is a oneshot that runs at boot (and from its
-# timer) and posts to Scrutiny on CT 124. Seconds after a node boots its own
+# timer) and posts to Scrutiny on VM 125. Seconds after a node boots its own
 # network may not pass traffic yet ("no route to host"), and while pve-exu
-# reboots CT 124 is down, so the unit failed and showed as a failed unit.
-# The drop-in retries every 30s, at most 10 times in 10 minutes.
+# reboots VM 125 is down, so the unit failed and showed as a failed unit.
+# The drop-in retries every 30s, at most 10 times in 10 minutes. Its endpoint
+# overrides the one in the unit file, which is not managed here.
 #
 #   ansible-playbook playbooks/proxmox-scrutiny-collector.yml --check --diff
 #   ansible-playbook playbooks/proxmox-scrutiny-collector.yml
@@ -31,7 +33,7 @@
         mode: "0755"
       when: collector_unit.stat.exists
 
-    - name: Install the retry drop-in
+    - name: Install the retry and endpoint drop-in
       ansible.builtin.copy:
         dest: /etc/systemd/system/scrutiny-collector.service.d/retry.conf
         owner: root
@@ -44,6 +46,7 @@
           StartLimitBurst=10
 
           [Service]
+          Environment=COLLECTOR_API_ENDPOINT=http://192.168.1.73:8081
           Restart=on-failure
           RestartSec=30
       when: collector_unit.stat.exists
