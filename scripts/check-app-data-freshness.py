@@ -2,8 +2,8 @@
 """Check that guests have a fresh app-data recovery point before an update.
 
 For each guest (by VMID) the app-data targets that hold its data come from
-the backup plan (scripts/backup_plan.py): guest:<label> and postgres:<label>
-for its backup label, k3s:<name> for k3s nodes. Every such target must, in backup-status.json,
+the backup plan (scripts/backup_plan.py): guest:<label> for its
+backup label, postgres:<label> for each database on it, k3s:<name> for k3s nodes. Every such target must, in backup-status.json,
 have result "ok" and a last_success within --max-age-hours, AND be a
 "fresh" copy in the newest recovery point (snapshots/<point>/SNAPSHOT.json),
 which itself must be within --max-age-hours. With --verify the newest point

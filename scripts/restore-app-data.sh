@@ -99,9 +99,12 @@ cmd_verify() {
 host_for() {
   local kind="${1%%:*}" label="${1#*:}" lines line
   case "$kind" in
-    guest|postgres)
+    guest)
       lines="$(python3 "$REPO_DIR/scripts/backup_plan.py" guests)" || die "cannot read the backup plan"
       line="$(awk -F'\t' -v l="$label" '$1 == l {print "root@" $2, $4}' <<< "$lines")" ;;
+    postgres)
+      lines="$(python3 "$REPO_DIR/scripts/backup_plan.py" postgres)" || die "cannot read the backup plan"
+      line="$(awk -F'\t' -v l="$label" '$1 == l {print "root@" $2, "-"}' <<< "$lines")" ;;
     standalone)
       lines="$(python3 "$REPO_DIR/scripts/backup_plan.py" standalone)" || die "cannot read the backup plan"
       line="$(awk -F'\t' -v l="$label" '$1 == l {print $3 "@" $2, $5}' <<< "$lines")" ;;

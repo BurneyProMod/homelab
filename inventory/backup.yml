@@ -6,7 +6,10 @@ nas:
     pve: /mnt/synology/homelab
     burndev: /mnt/syn
 
-# Postgres-dump targets. `label` must match a backup label in hosts.yml.
+# Postgres-dump targets. `label` names the dump folder. The database runs on the
+# guest with that backup label in hosts.yml, or on `guest` when that is set. A
+# guest whose own label is listed here is copied while running (the dump is the
+# consistent copy); with `guest`, its stacks are stopped for the copy as usual.
 #   container: the Postgres container on that guest (exact name, no guessing)
 #   user:      role used for the dump
 #   scope:     cluster  = pg_dumpall (all databases + roles)  -> cluster_<ts>.sql
@@ -16,7 +19,7 @@ nas:
 # single-database dumps (their images have no `postgres` role).
 pg_targets:
   - { label: immich, container: immich_postgres, user: postgres, scope: cluster }
-  - { label: paperless, container: paperless-db-1, user: paperless, scope: database, database: paperless }
+  - { label: paperless, guest: docker, container: paperless-db-1, user: paperless, scope: database, database: paperless }
   - { label: authentik, container: authentik-postgresql-1, user: authentik, scope: database, database: authentik }
 
 backup:

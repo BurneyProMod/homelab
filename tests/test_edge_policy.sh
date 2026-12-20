@@ -146,11 +146,11 @@ EOF
 test_old_paperless_compose_fails_new_one_passes() {
   # Before 2026-12-13 the database password was written into the file.
   sed 's|POSTGRES_PASSWORD: \${PAPERLESS_DBPASSWORD:?[^}]*}|POSTGRES_PASSWORD: some-literal|' \
-    "$REPO_DIR/iac/docker/paperless/paperless/compose.yaml" > "$SANDBOX/old.yaml"
+    "$REPO_DIR/iac/docker/docker/paperless/compose.yaml" > "$SANDBOX/old.yaml"
   assert_file_contains "$SANDBOX/old.yaml" "POSTGRES_PASSWORD: some-literal"
   creds "$SANDBOX/old.yaml"
   assert_file_contains "$SANDBOX/p.log" "db: POSTGRES_PASSWORD is a literal"
-  creds "$REPO_DIR/iac/docker/paperless/paperless/compose.yaml"
+  creds "$REPO_DIR/iac/docker/docker/paperless/compose.yaml"
   assert_eq "$(cat "$SANDBOX/p.log")" ""
 }
 

@@ -45,7 +45,7 @@ N["vip"]["nodes"][0]["master"] = "lxc-103 on pve-gpu"'
   assert_file_contains "$SANDBOX/p.log" "refs: lxc 113: node 'pve-nope' is not a cluster node"
   assert_file_contains "$SANDBOX/p.log" "refs: HA resource 'ct:999' is not an inventory guest"
   assert_file_contains "$SANDBOX/p.log" "refs: service Immich: host 'lxc-999' is not in inventory/hosts.yml"
-  assert_file_contains "$SANDBOX/p.log" "refs: service Paperless-ngx: node 'pve-gpu', but lxc-119 is on 'pve-exu'"
+  assert_file_contains "$SANDBOX/p.log" "refs: service Paperless-ngx: node 'pve-gpu', but vm-125 is on 'pve-exu'"
   assert_file_contains "$SANDBOX/p.log" "refs: service Paperless-ngx: public_host 'nope.burney.network' is not a Caddy site"
   assert_file_contains "$SANDBOX/p.log" "member 'Ghost' is not a service"
   assert_file_contains "$SANDBOX/p.log" "refs: vip 192.168.1.10: 'lxc-103 on pve-gpu' does not match"

@@ -186,20 +186,25 @@ def _plan(hosts: dict, cfg: dict) -> dict:
     postgres = []
     for t in cfg.get("pg_targets") or []:
         label = t["label"]
-        if label not in labels:
-            raise PlanError(f"pg_target {label} matches no backup label in hosts.yml")
+        guest = t.get("guest", label)
+        if guest not in labels:
+            where = "" if guest == label else f" (guest {guest})"
+            raise PlanError(f"pg_target {label}{where} matches no backup label in hosts.yml")
+        if guest != label and label in labels:
+            raise PlanError(f"pg_target {label}: has guest {guest}, but {label} is a backup label too")
         scope = t.get("scope")
         if scope not in ("cluster", "database"):
             raise PlanError(f"pg_target {label}: scope must be cluster or database")
         if scope == "database" and not t.get("database"):
             raise PlanError(f"pg_target {label}: scope database needs a database name")
-        postgres.append([field(label, "pg_target label"), field(labels[label], f"pg_target {label} address"),
+        postgres.append([field(label, "pg_target label"), field(labels[guest], f"pg_target {label} address"),
                          field(t.get("container"), f"pg_target {label} container"),
                          field(t.get("user"), f"pg_target {label} user"), scope,
                          field(t.get("database") if scope == "database" else None, "database", "-")])
 
     for _, names in holds.values():
-        names += [f"postgres:{p[0]}" for p in postgres if f"guest:{p[0]}" in names]
+        names += [f"postgres:{t['label']}" for t in cfg.get("pg_targets") or []
+                  if f"guest:{t.get('guest', t['label'])}" in names]
 
     backup = cfg.get("backup") or {}
     name = backup.get("runner")

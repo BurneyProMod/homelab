@@ -281,7 +281,8 @@ runner's public key (`/root/.ssh/id_ed25519_backup.pub` on LXC 115) in root's
    Caddy upstream, `network.yml` and `services.yml`. `make validate`.
 2. On the old host: `docker compose down`, never `-v`. Its folder is the
    rollback copy.
-3. Copy the folder with its numeric owners and compare checksums, then
+3. Copy the folder, its named volumes and any data it binds from elsewhere, with
+   numeric owners, and compare checksums before the first start. Then
    `make deploy-stacks HOST=vm-125 STACK=<stack>` and
    `bash scripts/deploy-caddy.sh --apply`.
 4. Commit, then `bash scripts/deploy-backup-runner.sh` the same day: the runner
@@ -315,8 +316,8 @@ from `/opt/homelab/current`) or on burndev from the checkout with
 ```bash
 bash scripts/restore-app-data.sh list
 bash scripts/restore-app-data.sh verify                 # newest point; read-only
-bash scripts/restore-app-data.sh restore latest guest:paperless /home/npburney/docker/paperless
-bash scripts/restore-app-data.sh restore latest guest:paperless /home/npburney/docker/paperless --apply
+bash scripts/restore-app-data.sh restore latest guest:docker /home/npburney/docker/paperless
+bash scripts/restore-app-data.sh restore latest guest:docker /home/npburney/docker/paperless --apply
 ```
 
 Files are restored **beside** the live path (`<path>.restored-<ts>`); a
@@ -331,7 +332,9 @@ the restored one into place, start the stack, check the app, then delete
 the old copy. Postgres: `restore latest postgres:<label> --apply` copies the
 newest dump to `/root/restore-<label>-<ts>.sql` on the database host; load it
 with `psql` into a database the app is not using yet, check it, then switch.
-k3s PVC data is restored by hand from `k8s/<node>/`.
+k3s PVC data is restored by hand from `k8s/<node>/`. So is a stack that has
+since moved, from a point before its move: its folder is
+`docker/<old label>/` there.
 
 ### Restore drill (monthly, isolated, one sampled target)
 
@@ -350,7 +353,7 @@ every target of a point) is not a restore. By hand:
 
 ```bash
 bash scripts/restore-app-data.sh drill                       # newest point, this month's target
-bash scripts/restore-app-data.sh drill --target guest:paperless
+bash scripts/restore-app-data.sh drill --target guest:docker
 ```
 
 ### Manual restore tests (after a backup change, and once a year)

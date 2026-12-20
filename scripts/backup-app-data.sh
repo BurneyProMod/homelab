@@ -18,7 +18,7 @@ set -euo pipefail
 # paths never share a directory: two sources in one directory would let the
 # second rsync --delete wipe the first (backup_plan.py rejects collisions).
 #
-# Docker guests not backed by a postgres dump are stopped (docker compose stop)
+# Docker guests whose label has no postgres dump are stopped (docker compose stop)
 # before their data is copied and started afterwards, so SQLite / file-backed
 # apps get a consistent snapshot. Sources listed in the guest's backup.pause
 # are frozen instead (docker compose pause/unpause): the process keeps its
@@ -325,7 +325,8 @@ remote_compose_file() { # target jump srcdir
   echo "$srcdir/$name"
 }
 
-# Guests that get a postgres dump keep running (dump is the consistent artifact).
+# Guests whose own label is a pg_target keep running (dump is the consistent
+# artifact); a pg_target with `guest` (inventory/backup.yml) does not count.
 # Everyone else is stopped before copying so SQLite/file data is consistent.
 pg_label() { # label -> 0 if in PG_TARGETS, 1 otherwise
   local label="$1" e

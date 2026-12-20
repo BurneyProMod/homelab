@@ -282,7 +282,7 @@ public_hosts:
     verified: "2026-12-13"
 
   - host: paperless.burney.network
-    upstream: "192.168.1.67:8000"
+    upstream: "192.168.1.73:8000"
     edge_auth: []
     app_auth: [native]
     note: "redirects to /accounts/login/"

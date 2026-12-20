@@ -140,10 +140,10 @@ services:
     verified: "2026-10-22"
 
   - name: Paperless-ngx
-    host: lxc-119
+    host: vm-125
     node: pve-exu
     runtime: Docker
-    endpoint: 192.168.1.67:8000
+    endpoint: 192.168.1.73:8000
     public_host: paperless.burney.network
     state: running
     data_class: irreplaceable

@@ -351,3 +351,25 @@ test_a_directory_source_named_like_sqlite_is_not_a_file() {
   restore verify
   assert_file_lacks "$SANDBOX/rout.log" "sqlite_data is recorded"
 }
+
+# A pg_target labelled like its guest makes the backup copy that guest while it
+# runs. With `guest`, a database can live next to other stacks (VM 125).
+test_database_on_a_shared_guest() {
+  cp -r "$HOMELAB_INVENTORY_DIR" "$SANDBOX/inventory"
+  export HOMELAB_INVENTORY_DIR="$SANDBOX/inventory"
+  sed -i 's/{label: dbhost, /{label: appdb, guest: app2, /' "$HOMELAB_INVENTORY_DIR/backup.yml"
+  k3s_state "${ORIG[@]}"
+  run_backup
+  assert_eq "$RC" 0 "backup ($(tail -3 "$SANDBOX/out.log"))"
+  assert_file_contains "$FAKE_LOG" "/srv/app2/compose.yaml' stop"
+  assert_file_contains "$FAKE_LOG" "/srv/app2/compose.yaml' start"
+  restore restore latest postgres:appdb
+  assert_eq "$RC" 0 "($(cat "$SANDBOX/rout.log"))"
+  assert_file_contains "$SANDBOX/rout.log" "root@192.0.2.20:/root/restore-appdb-"
+  RC=0; python3 "$REPO_DIR/scripts/check-app-data-freshness.py" --vmid 901 > "$SANDBOX/fresh.log" 2>&1 || RC=$?
+  assert_file_contains "$SANDBOX/fresh.log" "postgres:appdb"
+  sed -i 's/guest: app2/guest: nope/' "$HOMELAB_INVENTORY_DIR/backup.yml"
+  restore restore latest postgres:appdb
+  assert_eq "$RC" 1
+  assert_file_contains "$SANDBOX/rout.log" "pg_target appdb (guest nope) matches no backup label"
+}
