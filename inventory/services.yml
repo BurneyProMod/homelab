@@ -164,10 +164,10 @@ services:
     verified: "2026-10-22"
 
   - name: Stash
-    host: lxc-123
+    host: vm-125
     node: pve-exu
     runtime: Docker
-    endpoint: 192.168.1.68:9999
+    endpoint: 192.168.1.73:9999
     public_host: stash.burney.network
     state: running
     data_class: important

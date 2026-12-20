@@ -294,6 +294,17 @@ runner's public key (`/root/.ssh/id_ed25519_backup.pub` on LXC 115) in root's
 Roll back: stop it on the VM; if it has new data, copy that back; start it on
 the old host; revert the commit, then redeploy Caddy and the runner.
 
+### NAS folders on the Docker VM
+
+Only stash uses one: its library. `/etc/fstab` on VM 125 (needs `nfs-common`):
+
+```
+192.168.1.11:/volume1/homelab/homes/npburney/stash /srv/stash nfs rw,vers=4.1,_netdev,nofail,x-systemd.automount,x-systemd.mount-timeout=30 0 0
+```
+
+If the NAS is down when Docker starts stash, only stash stays down; start it
+again once `ls /srv/stash` works. The library is not in any backup.
+
 ### Restore app data from a recovery point
 
 App-data recovery points live under `backups/homelab/snapshots/<point>/` on

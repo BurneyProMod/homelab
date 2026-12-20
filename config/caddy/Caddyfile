@@ -136,7 +136,7 @@ paperless.burney.network {
 
 stash.burney.network {
 	import tls_le_dns
-	import proxy_lan 192.168.1.68:9999
+	import proxy_lan 192.168.1.73:9999
 }
 
 homebox.burney.network {

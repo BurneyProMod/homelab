@@ -6,7 +6,9 @@ services:
       timeout: 10s
       retries: 3
       start_period: 90s
-    image: stashapp/stash:latest
+    # 0.31.1: the digest that ran on LXC 123 when it moved to VM 125; upgrade
+    # separately from infrastructure changes.
+    image: stashapp/stash@sha256:df744af5a0c976e2ec671052ecc1f8a9aa757fa12b8f9930b59910b7295f0da6
     restart: unless-stopped
     ports:
       - 9999:9999
@@ -23,5 +25,9 @@ services:
       - ./cache:/cache
       - ./blobs:/blobs
       - ./generated:/generated
-      - /srv/stash:/srv/stash
-      - /srv/burntv/media:/srv/burntv/media
+      # The library, NFS from the NAS (runbook "NAS folders on the Docker VM").
+      - type: bind
+        source: /srv/stash
+        target: /srv/stash
+        bind:
+          create_host_path: false
