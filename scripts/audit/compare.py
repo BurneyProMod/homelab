@@ -77,7 +77,7 @@ KNOWN_FAILED = {f"{h['id']}:{u}" for h in inv["physical_hosts"] for u in h.get("
 UNMANAGED = {f"{h['id']}:{x}" for h in inv["physical_hosts"] for x in h.get("unmanaged_stacks", [])}
 pve = sections(RAW / "pve-cluster.txt")
 resources = json.loads(pve["resources"])
-live_guests = {r["vmid"]: r for r in resources if r.get("type") in ("lxc", "qemu")}
+live_guests = {r["vmid"]: r for r in resources if r.get("type") in ("lxc", "qemu") and not r.get("template")}
 live_nodes = {r["node"]: r for r in resources if r.get("type") == "node"}
 configs = {}
 for key, body in pve.items():

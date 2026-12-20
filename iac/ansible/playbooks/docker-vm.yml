@@ -1,0 +1,83 @@
+---
+# Baseline of a Docker VM: base packages, Docker from its Debian repository,
+# /opt/docker, and SSH access for the backup runner. Docker keeps its default
+# daemon settings. Needs the ansible account (bootstrap-ansible-user.yml, already
+# in the template). Building the template: docs/runbook.md "Docker VM template".
+#
+#   ansible-playbook playbooks/docker-vm.yml --check --diff
+#   ansible-playbook playbooks/docker-vm.yml --diff
+#
+# Docker is installed once and not upgraded here. Log forwarding is
+# rsyslog-forwarder.yml, stacks are deploy-stacks.yml. Only VM 125 has the NAS
+# mount and the nsfwtag timer (runbook); they are not part of the baseline.
+- name: Docker VM baseline
+  hosts: "{{ docker_vm_hosts | default('docker_vms') }}"
+  remote_user: "{{ ansible_admin_user }}"
+  become: true
+  vars:
+    ansible_ssh_private_key_file: "{{ ansible_admin_key }}"
+    login_user: npburney
+  tasks:
+    - name: Set the time zone
+      ansible.builtin.file:
+        src: ../usr/share/zoneinfo/America/Chicago
+        dest: /etc/localtime
+        state: link
+        force: true
+
+    - name: Install base packages   # rsync: the backup runner copies with it
+      ansible.builtin.apt:
+        name: [ca-certificates, qemu-guest-agent, rsync]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Start the guest agent   # static unit; Proxmox needs it for shutdown and IPs
+      ansible.builtin.systemd_service:
+        name: qemu-guest-agent
+        state: started
+
+    - name: Install Docker's repository key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/debian/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        checksum: sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+        mode: "0644"
+
+    - name: Add Docker's repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/docker.list
+        content: >
+          deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc]
+          https://download.docker.com/linux/debian {{ ansible_facts.distribution_release }} stable
+        mode: "0644"
+      register: docker_repo
+
+    - name: Install Docker Engine and Compose
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+        update_cache: "{{ docker_repo is changed }}"
+
+    - name: Start Docker now and at boot
+      ansible.builtin.systemd_service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Let the login user run docker
+      ansible.builtin.user:
+        name: "{{ login_user }}"
+        groups: docker
+        append: true
+
+    - name: Create the stacks directory
+      ansible.builtin.file:
+        path: /opt/docker
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Let the backup runner (LXC 115) log in as root
+      ansible.posix.authorized_key:
+        user: root
+        key: "{{ lookup('ansible.builtin.file', playbook_dir + '/../files/backup_runner.pub') }}"

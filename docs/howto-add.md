@@ -30,6 +30,7 @@ override it with its own `iac/docker/<host>/<stack>/`.
 ## A Proxmox guest
 
 1. Create it in Proxmox (one guest per role; local-lvm root disk preferred).
+   A Docker VM: docs/runbook.md "New Docker VM from the template".
 2. Add it under `guests.lxc` or `guests.vm` in `inventory/hosts.yml` with id,
    name, node, state, onboot, vcpu, ram_mb, root_disk, ip, workload, `role`
    and `backup:` (`null` = vzdump image only). Give it a static IP if it will

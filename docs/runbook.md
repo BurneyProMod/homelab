@@ -295,6 +295,66 @@ runner's public key (`/root/.ssh/id_ed25519_backup.pub` on LXC 115) in root's
 Roll back: stop it on the VM; if it has new data, copy that back; start it on
 the old host; revert the commit, then redeploy Caddy and the runner.
 
+### Docker VM template
+
+Template 9000 `docker-template` on pve-exu: Debian 13 cloud image, the `ansible`
+account and `playbooks/docker-vm.yml`. It is not backed up; rebuild it like this.
+
+Build, on pve-exu (`KEY` is a file with your public SSH key; pick a free IP):
+
+```bash
+qm create 9000 --name docker-template --ostype l26 --cores 4 --memory 4096 \
+  --cpu x86-64-v2-AES --agent enabled=1 --scsihw virtio-scsi-pci \
+  --net0 virtio,bridge=vmbr0 --ide2 local-lvm:cloudinit --boot order=scsi0 \
+  --scsi0 local-lvm:0,import-from=/var/lib/vz/template/iso/debian-13-genericcloud-amd64.qcow2 \
+  --ciuser npburney --sshkeys KEY --ipconfig0 ip=192.168.1.74/24,gw=192.168.1.1
+qm disk resize 9000 scsi0 20G && qm start 9000
+```
+
+Then on burndev, from `iac/ansible`, once `cloud-init status --wait` on the VM
+returns (first-boot updates). The first SSH login must accept the new host key
+(`ssh -o StrictHostKeyChecking=accept-new npburney@192.168.1.74 true`):
+
+```bash
+K=~/.ssh/id_ed25519_npburney_burndev
+.venv/bin/ansible-playbook -i 192.168.1.74, -u npburney --private-key $K playbooks/bootstrap-ansible-user.yml
+.venv/bin/ansible-playbook -i 192.168.1.74, -e @inventory/group_vars/all.yml -e docker_vm_hosts=all playbooks/docker-vm.yml
+```
+
+Remove what must be unique per VM, on the VM as root, then convert it:
+
+```bash
+systemctl stop docker.socket docker containerd
+rm -f /var/lib/docker/engine-id /etc/ssh/ssh_host_* /var/lib/systemd/random-seed
+apt-get clean
+cloud-init clean --logs --machine-id --configs all
+poweroff
+```
+
+```bash
+qm set 9000 --delete ipconfig0 && qm template 9000
+```
+
+On burndev: `ssh-keygen -R 192.168.1.74`. Built and tested 2026-12-20: a clone
+got its own machine-id, Docker ID and SSH host key, `docker-vm.yml` changed
+nothing, and autoheal deployed healthy with no drift.
+
+### New Docker VM from the template
+
+1. `qm clone 9000 <id> --name <name> --full`, `qm set <id> --ipconfig0
+   ip=<ip>/24,gw=192.168.1.1 --onboot 1`, `qm disk resize <id> scsi0 <size>G`,
+   `qm start <id>`. The root filesystem grows and updates install on first boot.
+   Accept its host key once: `ssh -o StrictHostKeyChecking=accept-new
+   ansible@<ip> true`.
+2. In the repo: the guest in `hosts.yml` (docs/howto-add.md), and `vm-<id>` in
+   `docker_vms` and `rsyslog_forwarders` in `groups.yml`. Copy
+   `host_vars/vm-125.yml` to `vm-<id>.yml`.
+3. From `iac/ansible`, with `--limit vm-<id>`: `playbooks/docker-vm.yml`,
+   `playbooks/rsyslog-forwarder.yml`. Then `make deploy-stacks HOST=vm-<id>`.
+
+Rebuilding VM 125 also needs the NAS mount below and the nsfwtag timer
+(`/opt/nsfwtag` and its units, from the VM's backup).
+
 ### Move a stack to /opt/docker on the same VM
 
 1. In the repo: `live-path` and the backup source in `hosts.yml`.

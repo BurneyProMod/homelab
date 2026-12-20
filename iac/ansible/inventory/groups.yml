@@ -26,6 +26,9 @@ all:
         lxc-114:   # files
         lxc-119:   # paperless
         vm-125:    # docker (Docker VM)
+    docker_vms:   # playbooks/docker-vm.yml
+      hosts:
+        vm-125:
     media:
       hosts:
         lxc-111:   # immich

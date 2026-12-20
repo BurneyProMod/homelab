@@ -60,7 +60,7 @@ def query_cluster(node_addresses):
             resources = json.loads(out)
         except (OSError, subprocess.SubprocessError, ValueError):
             continue
-        live = {int(r["vmid"]): r for r in resources if "vmid" in r}
+        live = {int(r["vmid"]): r for r in resources if "vmid" in r and not r.get("template")}
         ha = {vmid for vmid, r in live.items() if r.get("hastate")}
         return live, ha
     return None, None
