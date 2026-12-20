@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# iac/docker/archives/karakeep/proxy.py (real process, fake upstream on 127.0.0.1).
+# iac/docker/docker/karakeep/proxy.py (real process, fake upstream on 127.0.0.1).
 
 proxy() { # scenario [PROXY_ENV json]
   rm -f "$SANDBOX"/p.jsonl*

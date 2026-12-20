@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive iac/docker/archives/karakeep/proxy.py against a fake upstream.
+"""Drive iac/docker/docker/karakeep/proxy.py against a fake upstream.
 
 Usage: karakeep_proxy_check.py SCENARIO WORKDIR ; prints JSON results.
 Everything listens on 127.0.0.1 only.
@@ -8,7 +8,7 @@ import http.server, json, os, socket, subprocess, sys, threading, time, urllib.r
 
 scenario, work = sys.argv[1], sys.argv[2]
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PROXY = os.path.join(ROOT, "iac/docker/archives/karakeep/proxy.py")
+PROXY = os.path.join(ROOT, "iac/docker/docker/karakeep/proxy.py")
 
 
 def free_port():

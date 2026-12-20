@@ -221,7 +221,7 @@ public_hosts:
     verified: "2026-12-13"
 
   - host: karakeep.burney.network
-    upstream: "192.168.1.63:3000"
+    upstream: "192.168.1.73:3000"
     edge_auth: []
     app_auth: [native, oidc]
     note: "sign-in page offers password and OAuth"

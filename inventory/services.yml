@@ -129,10 +129,10 @@ services:
     verified: "2026-10-22"
 
   - name: Karakeep
-    host: lxc-113
+    host: vm-125
     node: pve-exu
     runtime: Docker
-    endpoint: 192.168.1.63:3000
+    endpoint: 192.168.1.73:3000
     state: running
     data_class: important
     importance: medium

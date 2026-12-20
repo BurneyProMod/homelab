@@ -71,7 +71,7 @@ kanboard.burney.network {
 
 karakeep.burney.network {
 	import tls_le_dns
-	import proxy_lan 192.168.1.63:3000
+	import proxy_lan 192.168.1.73:3000
 }
 
 
