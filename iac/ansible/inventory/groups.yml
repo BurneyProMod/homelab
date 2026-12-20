@@ -63,8 +63,6 @@ all:
         lxc-114:
         lxc-115:  # receiver's own logs
         lxc-118:
-        lxc-119:
-        lxc-123:
         vm-120:
         vm-121:
         vm-122:
