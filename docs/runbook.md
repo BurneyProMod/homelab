@@ -394,8 +394,8 @@ from `/opt/homelab/current`) or on burndev from the checkout with
 ```bash
 bash scripts/restore-app-data.sh list
 bash scripts/restore-app-data.sh verify                 # newest point; read-only
-bash scripts/restore-app-data.sh restore latest guest:docker /home/npburney/docker/paperless
-bash scripts/restore-app-data.sh restore latest guest:docker /home/npburney/docker/paperless --apply
+bash scripts/restore-app-data.sh restore latest guest:docker /opt/docker/paperless
+bash scripts/restore-app-data.sh restore latest guest:docker /opt/docker/paperless --apply
 ```
 
 Files are restored **beside** the live path (`<path>.restored-<ts>`); a

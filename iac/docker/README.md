@@ -31,8 +31,8 @@ Each stack has one folder, `/opt/docker/<stack>/`:
 
 Exceptions:
 
-- VM 125: stacks move here from `/home/npburney/docker/` one at a time; each
-  `live-path` says where a stack is now
+- VM 125: recovery points from before 2026-12-21 hold its stacks under
+  their old folder, `docker/home_npburney_docker_<stack>/`
 - stash: its library is the NAS mount `/srv/stash` (docs/runbook.md)
 - LXCs, burndev and kwsdisplay keep their paths (`live-path`)
 
