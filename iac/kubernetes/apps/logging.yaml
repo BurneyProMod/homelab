@@ -82,6 +82,9 @@ data:
           syslog_severity_preset: 6
           syslog_facility_preset: 1
           syslog_msgid_preset: container
+          # Retry until CT 115 is back; past 512M on disk the oldest chunks go.
+          retry_limit: false
+          storage.total_limit_size: 512M
   homelab.lua: |
     function homelab_syslog(tag, timestamp, record)
       local k = record["kubernetes"] or {}

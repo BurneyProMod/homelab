@@ -40,10 +40,20 @@ if [ -f iac/kubernetes/secrets.yaml ]; then
   APPLY_MANIFESTS+=(iac/kubernetes/secrets.yaml)
 fi
 
+applied=""
 for f in "${APPLY_MANIFESTS[@]}" "${K3S_APPS[@]}"; do
   echo "== apply $f =="
-  kc apply -f "$f"
+  out="$(kc apply -f "$f")"
+  echo "$out"
+  applied+="$out"$'\n'
 done
+
+# Fluent Bit reads its config through subPath mounts, which never see a
+# ConfigMap update: restart it so the rollout check below covers the new config.
+if grep -q '^configmap/fluent-bit-config configured' <<< "$applied"; then
+  echo "== fluent-bit config changed: restarting the DaemonSet =="
+  kc -n logging rollout restart daemonset/fluent-bit
+fi
 
 echo "== verify =="
 result=0
