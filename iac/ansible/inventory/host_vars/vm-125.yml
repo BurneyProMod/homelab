@@ -1,3 +1,3 @@
-# VM: Ansible logs in as the admin user; the stacks live under /home/npburney
+# VM: Ansible logs in as the admin user; the stacks live in /opt/docker/<stack>
 # and Docker needs root, as on the LXCs (where Ansible lands as root via pct).
 compose_stack_become: true

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Compare expected homelab syslog senders with current files on the NAS."""
+"""Compare expected homelab syslog senders with current files on the NAS.
+
+Only logs/hosts/<sender>/ counts: it checks that each sender's own system log
+(cron, systemd, sshd) is fresh. Container lines under services/ and other/ are
+not looked at, so a sender that forwards only those would show as missing.
+"""
 from __future__ import annotations
 
 import argparse
