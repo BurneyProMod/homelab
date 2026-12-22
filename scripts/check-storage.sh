@@ -19,16 +19,27 @@ set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INV="${HOMELAB_INVENTORY_DIR:-$REPO_DIR/inventory}"
 
+# A command that fails prints "error <what>": no answer is not a clean answer.
+# pvesm counts as failed when it lists no storage (every node has "local");
+# its exit status alone could also mean an inactive storage, which is a finding.
 read -r -d '' FACTS <<'SH'
-pvesm status 2>/dev/null | awk 'NR > 1 {print "storage", $1, $3}'
-for id in $(pct list 2>/dev/null | awk 'NR > 1 && $2 == "running" {print $1}'); do
-  vol="$(pct config "$id" | sed -n 's/^rootfs: \([^,]*\).*/\1/p')"
-  path="$(pvesm path "$vol" 2>/dev/null)"
-  state="$(dumpe2fs -h "$path" 2>/dev/null | sed -n 's/^Filesystem state: *//p')"
-  echo "rootfs $id ${state:-unreadable}"
-done
-journalctl -k --since -25h --no-pager -o short-iso 2>/dev/null \
-  | grep -E 'EXT4-fs error|Remounting filesystem read-only' | sed 's/^/kernel /'
+storages="$(pvesm status 2>/dev/null | awk 'NR > 1 {print "storage", $1, $3}')"
+[ -n "$storages" ] && echo "$storages" || echo "error pvesm status listed no storage"
+if cts="$(pct list 2>/dev/null)"; then
+  for id in $(awk 'NR > 1 && $2 == "running" {print $1}' <<< "$cts"); do
+    vol="$(pct config "$id" | sed -n 's/^rootfs: \([^,]*\).*/\1/p')"
+    path="$(pvesm path "$vol" 2>/dev/null)"
+    state="$(dumpe2fs -h "$path" 2>/dev/null | sed -n 's/^Filesystem state: *//p')"
+    echo "rootfs $id ${state:-unreadable}"
+  done
+else
+  echo "error pct list failed"
+fi
+if kernel="$(journalctl -k --since -25h --no-pager -o short-iso 2>/dev/null)"; then
+  grep -E 'EXT4-fs error|Remounting filesystem read-only' <<< "$kernel" | sed 's/^/kernel /'
+else
+  echo "error journalctl failed"
+fi
 echo end
 SH
 
@@ -52,6 +63,7 @@ for node in "${NODES[@]}"; do
       rootfs)  [ "$rest" = clean ] && echo "OK    $node CT $name rootfs clean" \
                  || { echo "FAIL  $node CT $name rootfs: $rest"; findings=1; } ;;
       kernel)  echo "FAIL  $node kernel: $name $rest"; findings=1 ;;
+      error)   echo "ERROR $node: $name $rest"; errors=1 ;;
     esac
   done <<< "$out"
 done

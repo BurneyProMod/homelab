@@ -31,7 +31,9 @@ case "$cmd" in
     exit $? ;;
   "bash -s -- homelab-storage-facts")
     # A Proxmox node for scripts/check-storage.sh: facts from $SANDBOX/storage-facts-<node>.
+    # With $SANDBOX/nodebin-<node>/ (fake pvesm, pct, journalctl): run the real script.
     [ -e "$S/node-down-$target" ] && { echo "ssh: connect to host $target: timed out" >&2; exit 255; }
+    if [ -d "$S/nodebin-$target" ]; then PATH="$S/nodebin-$target:$PATH" bash -s; exit $?; fi
     cat "$S/storage-facts-$target" ;;
   *"pvesh get "*)
     # Answer from $SANDBOX/pvesh/<path with / as _>.json (tests/fixtures/pve.py).
