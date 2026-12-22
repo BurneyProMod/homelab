@@ -381,8 +381,12 @@ Only stash uses one: its library. `/etc/fstab` on VM 125 (needs `nfs-common`):
 192.168.1.11:/volume1/homelab/homes/npburney/stash /srv/stash nfs rw,vers=4.1,_netdev,nofail,x-systemd.automount,x-systemd.mount-timeout=30 0 0
 ```
 
-If the NAS is down when Docker starts stash, only stash stays down; start it
-again once `ls /srv/stash` works. The library is not in any backup.
+`/srv/stash` is an automount (`findmnt /srv/stash` shows autofs, then nfs4).
+If the NAS is down, Docker and the other stacks start; stash may start too, but
+reading the library fails after the 30 s mount timeout. It does not see an empty
+folder, unless the automount itself is missing (no autofs line in `findmnt`).
+Not tested with the NAS actually down. Once `ls /srv/stash` works again,
+restart stash. The library is not in any backup.
 
 ### Restore app data from a recovery point
 
