@@ -243,7 +243,7 @@ file_freshness_metrics "grafana-db" "$APP_NATIVE/kwsdisplay-config/sqlite_home_n
 
 # Home Assistant backups live under the HA config tree on the NAS if they are
 # mirrored; otherwise look for .tar snapshots in common HAOS backup locations.
-HA_BACKUP_PATH="${HA_BACKUP_PATH:-$NAS_ROOT/backups/services/homeassistant}"
+HA_BACKUP_PATH="${HA_BACKUP_PATH:-$NAS_ROOT/backups/hosts/homeassistant}"
 file_freshness_metrics "homeassistant" "$HA_BACKUP_PATH"
 
 # ── Restore drill (sampled, isolated; restore-app-data.sh drill) ─────────────

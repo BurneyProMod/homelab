@@ -25,7 +25,7 @@ STATE="${STATE:-$HOME/.local/state/homelab}"
 PROM_FILE="${PROM_FILE:-/var/lib/node-exporter/textfile_collector/homelab_health.prom}"
 # Home Assistant writes its own daily automatic backups to this NAS share
 # (HA backup location "synology", CIFS). This only checks they are fresh.
-HA_BACKUP_DIR="${HA_BACKUP_DIR:-/mnt/syn/backups/services/homeassistant}"
+HA_BACKUP_DIR="${HA_BACKUP_DIR:-/mnt/syn/backups/hosts/homeassistant}"
 HA_MAX_AGE_H="${HA_MAX_AGE_H:-36}"
 LOGDIR="$STATE/health"
 ANSIBLE="${HEALTH_ANSIBLE:-.venv/bin/ansible}"   # relative to iac/ansible; tests override
