@@ -90,7 +90,9 @@
       ansible.builtin.file:
         path: /etc/rsyslog.d/60-homelab-forward.conf
         state: absent
-      when: rsyslog_forwarder_conf.backup_file is not defined
+      when:
+        - (rsyslog_forwarder_conf | default({})) is changed
+        - rsyslog_forwarder_conf.backup_file is not defined
 
     - name: Rename the hand-made files back
       ansible.builtin.command:

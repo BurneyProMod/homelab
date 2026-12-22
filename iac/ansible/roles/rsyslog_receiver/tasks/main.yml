@@ -80,7 +80,9 @@
       ansible.builtin.file:
         path: "{{ rsyslog_receiver_conf_dir }}/10-remote-listener.conf"
         state: absent
-      when: rsyslog_receiver_conf.backup_file is not defined
+      when:
+        - (rsyslog_receiver_conf | default({})) is changed
+        - rsyslog_receiver_conf.backup_file is not defined
 
     - name: Stop; rsyslog was not restarted
       ansible.builtin.fail:
