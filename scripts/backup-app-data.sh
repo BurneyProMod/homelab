@@ -285,13 +285,16 @@ ssh_cmd() { # jump: the ssh command line rsync should use ("-" = no jump host)
   if [ "$1" != "-" ]; then echo "ssh ${SSH_OPTS[*]} -J $1"; else echo "ssh ${SSH_OPTS[*]}"; fi
 }
 # Copy a directory or named volume and record the same path for restore.
+# Left out: data/data/trickplay, Jellyfin's seek previews (12 GB). Its nightly
+# task regenerates them. capture_owners must skip the same path, or restores
+# fail on files the manifest lists and the copy lacks.
 copy_dir() { # target jump source destination-base relative-path
   local target="$1" jump="$2" src="$3" dest="$4/$5"
   expect_part "$5"
   log "  rsync $src -> $dest"
   $DRY_RUN && return 0
   mkdir -p "$dest"
-  rsync -aHAX --no-owner --no-group --delete -e "$(ssh_cmd "$jump")" \
+  rsync -aHAX --no-owner --no-group --delete --delete-excluded --exclude=/data/data/trickplay/ -e "$(ssh_cmd "$jump")" \
     "$target:$src/" "$dest/" 2>>"$LOG_FILE" || warn "rsync failed for $src (host down or path missing?)"
   capture_owners "$target" "$jump" "$src" "$dest"
 }
@@ -303,7 +306,7 @@ copy_dir() { # target jump source destination-base relative-path
 # entries are left out of the manifest.
 capture_owners() { # target jump srcdir destdir
   local target="$1" jump="$2" srcdir="$3" destdir="$4" nl=$'\n'
-  if ! ssh_run "$target" "$jump" "cd '$srcdir' && find . -name '*$nl*' -prune -o -printf '%U|%G|%y|%P\\n'" > "$destdir/.owners" 2>>"$LOG_FILE"; then
+  if ! ssh_run "$target" "$jump" "cd '$srcdir' && find . -name '*$nl*' -prune -o -path ./data/data/trickplay -prune -o -printf '%U|%G|%y|%P\\n'" > "$destdir/.owners" 2>>"$LOG_FILE"; then
     warn "ownership manifest failed for $srcdir"
   fi
 }

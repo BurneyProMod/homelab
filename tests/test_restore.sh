@@ -332,6 +332,23 @@ test_owners_leaves_out_names_with_a_newline() {
   assert_eq "$(cut -d'|' -f3,4 "$SANDBOX/dest/.owners" | sort | tr '\n' ' ')" "d| d|sub f|sub/keep "
 }
 
+# Real rsync and find: the copy and its manifest must leave out the same files.
+test_trickplay_is_in_neither_the_copy_nor_the_manifest() {
+  local src="$SANDBOX/src" dest="$SANDBOX/base/jf"
+  mkdir -p "$src/data/data/trickplay/ab" "$src/other/trickplay" "$dest/data/data/trickplay/ab"
+  : > "$src/data/data/trickplay/ab/0.jpg"; : > "$src/data/data/jellyfin.db"; : > "$src/other/trickplay/keep"
+  : > "$dest/data/data/trickplay/ab/0.jpg"   # from before the exclusion
+  ( eval "$(sed -n -e '/^copy_dir() {/,/^}/p' -e '/^capture_owners() {/,/^}/p' "$REPO_DIR/scripts/backup-app-data.sh")"
+    ssh_run() { bash -c "$3"; }
+    rsync() { "$REAL_RSYNC" "${@/#t:/}"; }
+    ssh_cmd() { echo ssh; }; expect_part() { :; }; log() { :; }; warn() { echo "$*" >> "$SANDBOX/warned"; }
+    DRY_RUN=false LOG_FILE="$SANDBOX/cap.log"; copy_dir t - "$src" "$SANDBOX/base" jf )
+  [ ! -e "$SANDBOX/warned" ] || fail "$(cat "$SANDBOX/warned" "$SANDBOX/cap.log")"
+  [ ! -e "$dest/data/data/trickplay" ] || fail "trickplay still in the copy"
+  assert_eq "$(cut -d'|' -f4 "$dest/.owners" | sort)" "$(cd "$dest" && find . ! -name .owners -printf '%P\n' | sort)" "manifest matches the copy"
+  [ -e "$dest/other/trickplay/keep" ] && [ -e "$dest/data/data/jellyfin.db" ] || fail "something else was left out"
+}
+
 test_drill_does_not_follow_a_symlinked_volumes_directory() {
   backup_once
   mkdir -p "$SANDBOX/elsewhere/v"; echo "65534|65534|d|" > "$SANDBOX/elsewhere/v/.owners"
