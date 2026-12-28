@@ -375,6 +375,16 @@ services:
     backup_status: config under /opt/docker/servarr/qbittorrent; covered by app-data backup (label burndev-media)
     verified: "2026-10-22"
 
+  - name: qBittorrent (direct)
+    host: burndev
+    runtime: Docker (bridge network, no VPN)
+    endpoint: 192.168.1.50:8890  # binds 0.0.0.0; LAN only, not in Caddy
+    state: running
+    data_class: temporary
+    importance: low
+    backup_status: config under /opt/docker/servarr/qbittorrent-direct; in the app-data backup sources (label burndev-media)
+    verified: "2026-12-27"
+
   - name: gluetun
     host: burndev
     runtime: Docker

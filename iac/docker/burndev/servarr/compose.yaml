@@ -205,3 +205,38 @@ services:
           create_host_path: false  # fail, not write to the root SSD, if the pool is missing
     network_mode: service:gluetun
     restart: unless-stopped
+
+  # Second qBittorrent, NOT behind the VPN: it sits on the stack's own bridge
+  # network, so peers see the home IP. Same downloads folder, own config.
+  # Do not add the same torrent to both instances.
+  qbittorrent-direct:
+    logging:
+      driver: journald
+      options:
+        tag: container_qbittorrent-direct
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8890/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent-direct
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Chicago
+      - WEBUI_PORT=8890
+      - TORRENTING_PORT=32240
+    volumes:
+      - /opt/docker/servarr/qbittorrent-direct/config:/config
+      - type: bind
+        source: /data/pool/burntv/torrents
+        target: /downloads
+        bind:
+          create_host_path: false  # fail, not write to the root SSD, if the pool is missing
+    ports:
+      - "8890:8890"           # web UI
+      - "32240:32240/tcp"     # torrenting
+      - "32240:32240/udp"
+    restart: unless-stopped
